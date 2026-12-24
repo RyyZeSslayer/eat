@@ -173,35 +173,77 @@ export default function App() {
     }
   }
 
-  async function startScanner() {
-    setError('');
-    setNotice('');
-    if (!registered) {
-      setError('Сначала заполните профиль.');
-      setTab('profile');
-      return;
-    }
-    if (scannerRef.current) {
-      setScanActive(true);
-      return;
-    }
+async function startScanner() {
+  setError('');
+  setNotice('');
+
+  if (!registered) {
+    setError('Сначала заполните профиль.');
+    setTab('profile');
+    return;
+  }
+
+  // 1. Если доступен MAX Bridge — используем нативный сканер
+  if (window.WebApp?.openCodeReader) {
     try {
-      const scanner = new Html5Qrcode(scannerDivId);
-      scannerRef.current = scanner;
-      await scanner.start(
-        { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1.0 },
-        (decodedText) => { onScanSuccess(decodedText); },
-        () => { }
-      );
-      setScanActive(true);
+      // При желании — запросить доступ к камере через PermissionsManager
+      if (window.WebApp.PermissionsManager) {
+        try {
+          if (!window.WebApp.PermissionsManager.isInited) {
+            await window.WebApp.PermissionsManager.init();
+          }
+          await window.WebApp.PermissionsManager.requestAccess(
+            ['camera'],
+            'Для сканирования QR-кода'
+          );
+        } catch (permErr) {
+          const code = permErr?.error?.code;
+          if (code?.includes('app_permission_denied')) {
+            await window.WebApp.PermissionsManager.openMaxSettings();
+            return;
+          }
+          if (code?.includes('system_permission_denied')) {
+            await window.WebApp.PermissionsManager.openSystemSettings();
+            return;
+          }
+          console.warn('PermissionsManager:', permErr);
+          // не блокируем — пробуем openCodeReader
+        }
+      }
+
+      const { value } = await window.WebApp.openCodeReader(false); // false = только камера
+      if (value) {
+        await onScanSuccess(value);
+      }
+      return;
     } catch (e) {
-      console.error(e);
-      setError('Не удалось запустить камеру. Проверьте разрешение на доступ к камере.');
-      scannerRef.current = null;
-      setScanActive(false);
+      console.warn('openCodeReader failed:', e);
+      // fall through к html5-qrcode
     }
   }
+
+  // 2. Fallback — html5-qrcode (браузер вне MAX)
+  if (scannerRef.current) {
+    setScanActive(true);
+    return;
+  }
+  try {
+    const scanner = new Html5Qrcode(scannerDivId);
+    scannerRef.current = scanner;
+    await scanner.start(
+      { facingMode: 'environment' },
+      { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1.0 },
+      (decodedText) => { onScanSuccess(decodedText); },
+      () => {}
+    );
+    setScanActive(true);
+  } catch (e) {
+    console.error(e);
+    setError('Не удалось запустить камеру. Проверьте разрешение на доступ к камере.');
+    scannerRef.current = null;
+    setScanActive(false);
+  }
+}
 
   async function stopScanner() {
     const scanner = scannerRef.current;

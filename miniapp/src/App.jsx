@@ -97,13 +97,6 @@ export default function App() {
     }
   }, [tab, isAdmin]); // eslint-disable-next-line
 
-  useEffect(() => {
-    console.log('WebApp:', window.WebApp)
-    console.log('initData:', window.WebApp?.initData)
-    console.log('Telegram:', window.Telegram?.WebApp?.initData)
-    console.log('MAX:', window.MAX?.WebApp?.initData)
-  }, [])
-
   async function saveProfile(e) {
     e.preventDefault();
     setSavingProfile(true);

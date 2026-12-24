@@ -1,279 +1,174 @@
 ﻿# QR-ST — сервис отметки питания в столовой
 
-Сервис для столовой: отмечает факт питания **не более 1 раза в день** по QR-коду.  
-Рассчитан на работу внутри **MAX**: бот + мини-приложение.  
-Конфигурация и запуск сразу рассчитаны на **удалённый сервер (Ubuntu 24.04)**, а не на localhost.
+## Что это
 
-## Состав проекта
+Сервис для столовой, который отмечает факт питания не более одного раза в день по QR-коду. Работает внутри мессенджера MAX: бот + мини-приложение. Пользователь сканирует QR (или переходит по ссылке), бот/мини-апп делают отметку в базе. Администратор видит список студентов, льготы и выгружает отчёт в Excel.
 
-- `backend/` — Node.js (Express) API + опрос обновлений бота MAX
-- `miniapp/` — React (Vite) мини-приложение (сканер QR, профиль, админка)
-- `db/schema.sql` — схема PostgreSQL
-- `docker-compose.yml` — контейнеры PostgreSQL + backend + miniapp (Nginx)
+Сервер уже развёрнут и настроен. Ничего трогать, кроме `.env`, не нужно — ни код, ни `docker-compose.yml`, ни Nginx, ни сертификаты, ни БД. Ниже — что уже стоит, и как менять только `.env`.
 
-## Что реализовано (MVP)
+## Что уже готово на сервере
 
-- Регистрация пользователя: имя, группа, номер телефона (10 цифр)
-- Отметка питания **1 раз в день** (гарантируется ограничением в БД)
-- Бот MAX:
-  - `/start` — приветствие и инструкция
-  - `/start eat` (переход по QR-ссылке) — отметка питания
-- Мини-приложение:
-  - сканер QR с доступом к камере
-  - профиль (заполнение данных при первом запуске)
-  - админка: льготы, студенты, выгрузка в Excel
-- Временный эндпоинт выдачи админки по номеру телефона
+- Ubuntu 24.04, публичный IP, домен с A-записью (например `eat.sytes.net`).
+- Node.js 20, Docker + Docker Compose.
+- Проект в `/opt/qr-st`.
+- Сертификаты Минцифры установлены в систему, собран `certs/ca-bundle.pem`, прокинут в backend через volume + `NODE_EXTRA_CA_CERTS`.
+- Nginx на хосте: 80 → редирект на 443, 443 → `127.0.0.1:8080` (miniapp).
+- Let's Encrypt сертификат получен (`certbot --nginx`), автопродление настроено.
+- Контейнеры `db`, `backend`, `miniapp` подняты, `db` — healthy.
+- В `miniapp/index.html` подключён MAX Bridge (`https://st.max.ru/js/max-web-app.js`).
+- Сканер QR в MAX работает через `window.WebApp.openCodeReader` + `PermissionsManager`; в браузере — fallback на `html5-qrcode`.
+- Проверка `initData` настроена по схеме MAX: `secret_key = HMAC_SHA256('WebAppData', BOT_TOKEN)`, затем `HMAC_SHA256(secret_key, launch_params)`. В логах backend — `verify= true reason= ok`.
+- В кабинете MAX указан URL мини-приложения `https://<ваш_домен>`.
 
-## Схема работы
+## Что можно менять — только .env
 
-Постоянная ссылка для QR-кода (отдаётся столовой, не меняется):
-```text
-https://max.ru/<BOT_USERNAME>?start=eat
-```
+Файл: `/opt/qr-st/.env`.
 
-Поведение при сканировании/переходе:
-- пользователь зарегистрирован и сегодня ещё не ел → создаётся запись в БД, ответ: **«Приятного аппетита»**
-- пользователь уже ел сегодня → **«Вы сегодня уже ели. Приходите завтра»**
-- пользователь ещё не зарегистрирован → просьба заполнить профиль (имя, группа, телефон)
-
-Сканер мини-приложения принимает QR с любой ссылкой/текстом, содержащим `start=eat`.
-
----
-
-## Откуда взять `INITDATA_SECRET`
-
-`INITDATA_SECRET` — это секретный ключ для проверки подписи `initData`, который мини-приложение MAX передаёт в backend.  
-Он нужен, чтобы злоумышленник не смог подделать запрос от имени другого пользователя MAX.
-
-### Где искать
-
-1. Откройте **кабинет разработчика MAX / панель управления ботом**, где зарегистрировано ваше мини-приложение.
-2. В настройках мини-приложения (WebApp / Mini App) найдите поле типа:
-   - **Secret Key**, **Client Secret**, **WebApp Secret**, **initData Secret** или **Секретный ключ**.
-3. Скопируйте это значение в `.env`:
-   ```env
-   INITDATA_SECRET=<скопированный_секрет>
-   ```
-
-Если в интерфейсе MAX секрет называется иначе, backend также принимает переменные `MAX_INITDATA_SECRET` и `MAX_WEBAPP_SECRET` — можно задать любую из них.
-
-### Важно
-
-- **Не придумывайте этот секрет сами** и не используйте токен бота (`MAX_BOT_TOKEN`) — это разные вещи.
-- Если точного поля с секретом в кабинете MAX нет, нужно свериться с актуальной документацией MAX Mini Apps (раздел про проверку `initData` / подписи `hash`) и скопировать секрет оттуда.
-- **В продакшене на удалённом сервере `INITDATA_SECRET` обязан быть задан.**  
-  Если оставить его пустым, проверка подписи отключается, и любой сможет подделать `max_user_id`.
-- Для локального теста без MAX можно пока оставить его пустым и использовать `VITE_DEV_MAX_USER_ID`, но на боевом сервере так делать нельзя.
-
-> Текущая реализация проверки `initData` использует схему HMAC-SHA256, близкую к Telegram WebApp. Как только получите реальный пример `initData` от MAX, стоит сверить алгоритм с документацией MAX и при необходимости поправить `backend/src/services/initData.js`.
-
----
-
-## Установка и запуск на удалённом сервере (Ubuntu 24.04)
-
-### 0. Подготовка
-
-Потребуется:
-- сервер с Ubuntu 24.04 и доступом по SSH
-- домен, направленный на IP сервера (например `eat-max.sytes.net`)
-- открытые порты `80` и `443` (в фаерволе/панели хостинга)
-
-### 1. Установка Docker
+После правки `.env` нужно перезапустить контейнеры, чтобы новые значения подхватились:
 
 ```bash
-sudo apt update
-sudo apt install -y ca-certificates curl
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
-
-echo \
-  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu \
-  $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | \
-  sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-
-sudo apt update
-sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-```
-
-Проверка:
-```bash
-docker --version
-docker compose version
-```
-
-### 2. Загрузка проекта на сервер
-
-Например, в `/opt/qr-st`:
-
-```bash
-sudo mkdir -p /opt/qr-st
-sudo chown -R $USER:$USER /opt/qr-st
 cd /opt/qr-st
+docker compose up -d
 ```
 
-Скопируйте файлы проекта в `/opt/qr-st` (через `scp`, `rsync` или git).
+`docker compose up -d` пересоздаст контейнеры с новыми переменными. `--build` не нужен, если вы не меняли код.
 
-### 3. Настройка `.env`
+### Переменные .env
 
-```bash
-cp .env.example .env
-nano .env
-```
+| Переменная | Что значит | Когда менять |
+|---|---|---|
+| `POSTGRES_DB` | Имя БД (по умолчанию `qr_st`) | Обычно не трогать |
+| `POSTGRES_USER` | Пользователь PostgreSQL | Обычно не трогать |
+| `POSTGRES_PASSWORD` | Пароль PostgreSQL | При смене пароля (и пересоздании БД) |
+| `MINIAPP_PORT` | Порт miniapp на `127.0.0.1` (по умолчанию `8080`) | Если конфликт портов |
+| `PUBLIC_WEB_URL` | Публичный HTTPS-адрес мини-приложения | При смене домена |
+| `MAX_BOT_TOKEN` | Токен бота MAX | При смене бота |
+| `MAX_API_BASE` | Базовый URL API MAX (`https://botapi.max.ru`) | Обычно не трогать |
+| `BOT_USERNAME` | Имя бота без `@` для ссылки `https://max.ru/<BOT_USERNAME>?start=eat` | При смене бота |
+| `INITDATA_SECRET` | Секрет из кабинета MAX | Можно оставить; в текущей схеме проверки не используется (проверка по `MAX_BOT_TOKEN`) |
+| `VITE_DEV_MAX_USER_ID` | Только для локальной отладки без MAX | На сервере — пусто |
 
-Заполните:
+### Типовые изменения .env
+
+#### Сменить домен
+
+В `.env`:
 
 ```env
-POSTGRES_PASSWORD=<надёжный_пароль>
-PUBLIC_WEB_URL=https://eat-max.sytes.net
-
-MAX_BOT_TOKEN=<токен_бота_MAX>
-BOT_USERNAME=<имя_бота_без_@>
-INITDATA_SECRET=<секрет_из_кабинета_MAX>
-
-VITE_DEV_MAX_USER_ID=
+PUBLIC_WEB_URL=https://new.example.ru
 ```
 
-> `VITE_DEV_MAX_USER_ID` на удалённом сервере оставьте **пустым**.
+В кабинете MAX укажите новый URL мини-приложения.
 
-### 4. Запуск контейнеров
+Nginx-конфиг и сертификат — это уже не `.env`; если домен меняется, потребуется отдельная настройка Nginx/certbot. Если домен тот же — только `.env` и кабинет MAX.
+
+Перезапуск:
 
 ```bash
-docker compose up -d --build
+cd /opt/qr-st && docker compose up -d
 ```
 
-Проверка:
+#### Сменить бота (токен и username)
+
+В `.env`:
+
+```env
+MAX_BOT_TOKEN=<новый_токен>
+BOT_USERNAME=<новое_имя_без_@>
+```
+
+В кабинете MAX привяжите мини-приложение к новому боту (URL мини-приложения остаётся `https://<ваш_домен>`).
+
+Перезапуск:
+
 ```bash
-docker compose ps
+cd /opt/qr-st && docker compose up -d
+```
+
+Проверьте логи:
+
+```bash
 docker compose logs -f backend
-docker compose logs -f miniapp
 ```
 
-Что работает внутри сервера:
-- miniapp: `127.0.0.1:8080` (не доступна напрямую снаружи)
-- backend: только во внутренней сети Docker, `/api` проксируется через miniapp
-- PostgreSQL: только во внутренней сети Docker
+Должно быть `[бот] запущен опрос обновлений без ошибки TLS`.
 
-### 5. Nginx + HTTPS (обязательно для удалённого сервера)
+#### Сменить пароль PostgreSQL
 
-MAX мини-приложение должно открываться по **HTTPS-домену**. Установим Nginx и сертификат Let's Encrypt:
+В `.env`:
 
-```bash
-sudo apt install -y nginx certbot python3-certbot-nginx
+```env
+POSTGRES_PASSWORD=<новый_пароль>
 ```
 
-Готовый конфиг лежит в `deploy/qr-st.nginx.conf`. Замените в нём `eat-max.sytes.net` на ваш домен и установите:
+Если БД уже создана со старым паролем, одного `.env` недостаточно — пароль хранится в volume. Нужно либо сменить его в самой БД (`ALTER USER`), либо пересоздать volume (`docker compose down -v` — удалит данные). Это уже не «только `.env`», поэтому без необходимости не трогайте.
 
-```bash
-sudo cp deploy/qr-st.nginx.conf /etc/nginx/sites-available/qr-st
-sudo sed -i 's/eat-max.sytes.net/ВАШ_ДОМЕН/g' /etc/nginx/sites-available/qr-st
-sudo ln -s /etc/nginx/sites-available/qr-st /etc/nginx/sites-enabled/
-sudo nginx -t
-sudo systemctl reload nginx
-```
+#### Включить/выключить dev-режим
 
-Получите SSL-сертификат:
+На боевом: `VITE_DEV_MAX_USER_ID=` (пусто).
 
-```bash
-sudo certbot --nginx -d eat-max.sytes.net
-```
+Для локальной отладки без MAX: `VITE_DEV_MAX_USER_ID=<любой_id>`. Но это требует пересборки miniapp (`docker compose up -d --build miniapp`) — на боевом не нужно.
 
-После этого мини-приложение будет доступно по адресу:
-
-```text
-https://eat-max.sytes.net
-```
-
-Этот адрес нужно указать в настройках мини-приложения в кабинете MAX.
-
-### 6. Обновление проекта
+### Проверка после правки .env
 
 ```bash
 cd /opt/qr-st
-docker compose down
-git pull   # если используете git; иначе скопируйте новые файлы
-docker compose up -d --build
+docker compose up -d
+docker compose ps
+docker compose logs --tail=30 backend
 ```
 
-### 7. Остановка
+Ожидаемо:
+
+- все контейнеры `Up`, `db` — `healthy`;
+- в логах backend — `[бд] подключение установлено`, `[бот] запущен опрос обновлений`, `[сервер] слушает порт 3001`;
+- при открытии мини-аппа в MAX — `[auth] verify= true reason= ok user= yes`.
+
+### Проверка HTTPS и API
 
 ```bash
-docker compose down
+curl -I https://<ваш_домен>
+curl -s -i https://<ваш_домен>/api/me -H "x-max-init-data: dev" | head -20
 ```
 
-С удалением данных БД (**осторожно, удалит все отметки!**):
+Первый — `200`, второй — `401` (это нормально, dev не подпись).
+
+## Что не нужно трогать
+
+- `docker-compose.yml` — volume с `ca-bundle.pem` и `NODE_EXTRA_CA_CERTS` уже прописаны.
+- `backend/src/services/initData.js` — проверка уже по `MAX_BOT_TOKEN` (схема MAX).
+- `miniapp/index.html` — MAX Bridge уже подключён.
+- `miniapp/src/App.jsx` — сканер уже через `openCodeReader` + `PermissionsManager` с fallback.
+- Nginx-конфиг и сертификаты — уже настроены.
+- Сертификаты Минцифры и `certs/ca-bundle.pem` — уже собраны и прокинуты.
+- БД — схема применена.
+
+## Если что-то пошло не так после правки .env
+
+- Контейнер не стартует — `docker compose logs backend` (или `miniapp`, `db`), ищите причину.
+- `bad_hash` в логах — `MAX_BOT_TOKEN` не от того бота, чьё мини-приложение открывается. Проверьте соответствие токена и бота в кабинете MAX.
+- `UNABLE_TO_GET_ISSUER_CERT_LOCALLY` — не подхватился `ca-bundle.pem`; проверьте, что volume в `docker-compose.yml` на месте (вы его не трогали — значит, скорее всего, всё ок).
+- `502` на `/api` — nginx не видит backend; проверьте `docker compose ps` и `proxy_pass` (вы его не трогали).
+- Камера `NotAllowedError` — в MAX используется `openCodeReader`; на десктопе камера может быть недоступна, там остаётся «Отметить вручную».
+
+## Полезные команды (без изменения конфигов)
+
 ```bash
-docker compose down -v
+cd /opt/qr-st
+docker compose ps                      # статус контейнеров
+docker compose logs -f backend         # логи backend
+docker compose logs -f miniapp         # логи nginx miniapp
+docker compose up -d                   # применить изменения .env
+docker compose restart backend         # перезапуск только backend
+docker compose exec db psql -U postgres -d qr_st -c "\dt"   # таблицы
 ```
 
----
+### Бэкап БД
 
-## Переменные окружения (`.env`)
-
-| Переменная | Назначение |
-|---|---|
-| `POSTGRES_DB` | Имя базы данных (по умолчанию `qr_st`) |
-| `POSTGRES_USER` | Пользователь PostgreSQL |
-| `POSTGRES_PASSWORD` | Пароль PostgreSQL (обязателен) |
-| `MINIAPP_PORT` | Порт miniapp на `127.0.0.1` сервера (по умолчанию `8080`) |
-| `PUBLIC_WEB_URL` | Публичный HTTPS-адрес мини-приложения |
-| `MAX_BOT_TOKEN` | Токен бота MAX |
-| `MAX_API_BASE` | Базовый URL API MAX |
-| `BOT_USERNAME` | Имя бота для ссылки `https://max.ru/<BOT_USERNAME>?start=eat` |
-| `INITDATA_SECRET` | Секрет проверки `initData` (обязателен в продакшене) |
-| `VITE_DEV_MAX_USER_ID` | Только для теста в браузере без MAX; на сервере пусто |
-
----
-
-## База данных
-
-Схема: `db/schema.sql`
-
-- `users` — пользователи (`max_user_id`, имя, группа, телефон)
-- `students` — профиль студента + `benefit_ids` (ID льгот через запятую, как в ТЗ)
-- `benefits` — справочник льгот
-- `admins` — список админов
-- `meals` — отметки питания, уникальность `user_id + meal_date` (1 раз в день)
-
-> В MVP есть и `users`, и `students` (синхронизируются backend), чтобы соответствовать ТЗ и упростить развитие.
-
-## API (основное)
-
-### Пользователь / мини-приложение
-Запросы авторизуются заголовком `x-max-init-data` (значение `initData` от MAX WebApp).
-
-- `GET /api/me` — статус пользователя (зарегистрирован / ел сегодня / последняя отметка)
-- `POST /api/me/register` — регистрация/обновление профиля  
-  Тело: `{ "name": "...", "group": "...", "phone": "9001234567" }`
-- `POST /api/me/eat` — отметить питание (1 раз в день)
-
-### Админка
-- `GET /api/admin/me` — проверка прав админа
-- `GET|POST|PUT|DELETE /api/admin/benefits` — CRUD льгот
-- `GET|POST|PUT|DELETE /api/admin/students` — CRUD студентов
-- `GET /api/admin/export/meals.xlsx` — выгрузка в Excel
-
-Параметры выгрузки:
-- `date=YYYY-MM-DD` — за конкретный день
-- `from=YYYY-MM-DD&to=YYYY-MM-DD` — за период
-- `sort=time|alpha|group|benefit|none` — сортировка
-- `benefitId=<id>` — только выбранная льгота
-- `userId=<id>` — только выбранный пользователь
-
-### Временный эндпоинт (как просили)
-- `POST /api/admin/grant-by-phone` — выдать админку по номеру телефона (10 цифр)
-
-Пример (выполнять на сервере, не наружу):
 ```bash
-curl -X POST http://127.0.0.1:8080/api/admin/grant-by-phone \
-  -H "Content-Type: application/json" \
-  -d '{"phone":"9001234567"}'
+docker compose exec -T db pg_dump -U postgres qr_st > /root/qr-st-backup-$(date +%F_%H-%M).sql
 ```
 
-⚠️ После назначения админов этот эндпоинт нужно **удалить или защитить**.
+## Итог
 
-## Примечания по MAX
-
-- Реализация бота и парсинга `initData` сделана гибкой, так как точные поля payload MAX могут отличаться в зависимости от версии платформы.
-- Кнопка `request_contact` зависит от возможностей MAX. Backend сохраняет номер, если контакт приходит в сообщении.
-- Для продакшена обязательны: `MAX_BOT_TOKEN`, `BOT_USERNAME`, `INITDATA_SECRET`, HTTPS-домен.
+Всё уже развёрнуто и работает. Единственный файл, который имеет смысл править в повседневных задачах — `/opt/qr-st/.env` (домен, токен бота, username, при необходимости — пароль БД). После правки — `docker compose up -d` и проверка логов. Остальное (Nginx, сертификаты, compose, код, БД) трогать не нужно.

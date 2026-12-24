@@ -15,13 +15,14 @@ function parseInitData(raw) {
 // Проверка initData мини-приложения MAX (HMAC-SHA256, по схеме, близкой к Telegram WebApp).
 // Если секрет не задан, проверка отключается только для локальной разработки.
 function verifyInitData(rawInitData) {
-  if (!rawInitData) {
-    return { ok: false, reason: 'missing_init_data' };
-  }
+  if (!rawInitData) return { ok: false, reason: 'missing_init_data' };
+
   const { hash, data } = parseInitData(rawInitData);
 
-  if (!config.initDataSecret) {
-    return { ok: true, devBypass: true, data, reason: 'dev_bypass_no_secret' };
+  // MAX: secret_key = HMAC-SHA256('WebAppData', BOT_TOKEN)
+  if (!config.maxBotToken) {
+    // Только для локальной разработки без бота
+    return { ok: true, devBypass: true, data, reason: 'dev_bypass_no_token' };
   }
   if (!hash) return { ok: false, reason: 'missing_hash' };
 
@@ -30,7 +31,7 @@ function verifyInitData(rawInitData) {
     .map((k) => `${k}=${data[k]}`)
     .join('\n');
 
-  const secretKey = crypto.createHmac('sha256', 'WebAppData').update(config.initDataSecret).digest();
+  const secretKey = crypto.createHmac('sha256', 'WebAppData').update(config.maxBotToken).digest();
   const computed = crypto.createHmac('sha256', secretKey).update(checkString).digest('hex');
 
   const a = Buffer.from(computed, 'hex');

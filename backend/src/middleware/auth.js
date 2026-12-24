@@ -3,9 +3,6 @@ const { getUserByMaxId } = require('../services/meals');
 const { query } = require('../db');
 
 async function authMiddleware(req, res, next) {
-  console.log('[auth] path=', req.path,
-  'x-max-init-data=', req.header('x-max-init-data') ? `present(${req.header('x-max-init-data').length})` : 'MISSING',
-  'x-dev-max-user-id=', req.header('x-dev-max-user-id') || '—');
   try {
     const raw = req.header('x-max-init-data') || req.body?.initData || req.query?.initData || '';
     const verified = verifyInitData(raw);

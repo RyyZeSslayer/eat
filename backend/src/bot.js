@@ -157,6 +157,34 @@ async function processUpdate(update) {
     return;
   }
 
+  // Команда /admin — ссылка на веб-страницу админ-панели
+  if (text.trim().toLowerCase() === '/admin') {
+    const dbUser = await getUserByMaxId(maxUser.maxUserId);
+    let isAdmin = false;
+    if (dbUser) {
+      const { rows } = await query('SELECT 1 FROM admins WHERE user_id = $1', [dbUser.id]);
+      isAdmin = Boolean(rows[0]);
+    }
+    if (!isAdmin) {
+      await sendMaxMessage({
+        userId: maxUser.maxUserId,
+        chatId,
+        text: 'У вас нет прав доступа к админ-панели.',
+      });
+      return;
+    }
+    const adminUrl = `${config.publicWebUrl || 'https://<ваш_домен>'}/admin`;
+    await sendMaxMessage({
+      userId: maxUser.maxUserId,
+      chatId,
+      text:
+        'Админ-панель столовой:\n' +
+        adminUrl +
+        '\n\nВойдите по номеру телефона и паролю.',
+    });
+    return;
+  }
+
   if (isStartCommand(text)) {
     const arg = parseStartArg(text) || (payload && payload !== 'start' ? String(payload) : '');
     await handleStart({ maxUser, chatId, arg });

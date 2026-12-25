@@ -46,3 +46,14 @@ CREATE TABLE IF NOT EXISTS meals (
 CREATE INDEX IF NOT EXISTS idx_meals_date ON meals(meal_date);
 CREATE INDEX IF NOT EXISTS idx_meals_user_date ON meals(user_id, meal_date DESC);
 CREATE INDEX IF NOT EXISTS idx_students_group ON students("group");
+
+-- Учётные данные для входа в обычную веб-админку (телефон + пароль)
+CREATE TABLE IF NOT EXISTS web_admin_creds (
+  id BIGSERIAL PRIMARY KEY,
+  phone VARCHAR(10) NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_web_admin_creds_phone ON web_admin_creds(phone);

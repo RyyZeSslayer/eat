@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Админ-панель столовой</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Экран входа -->
+    <div id="login-screen" class="screen card">
+      <h2>Вход в админ-панель</h2>
+      <p class="muted">Вход только для администраторов столовой.</p>
+      <form id="login-form">
+        <div class="field">
+          <label>Номер телефона (10 цифр)</label>
+          <input type="tel" id="login-phone" placeholder="9001234567" inputmode="numeric" maxlength="10" required />
+        </div>
+        <div class="field">
+          <label>Пароль</label>
+          <input type="password" id="login-password" placeholder="••••••••" required />
+        </div>
+        <button type="submit" class="btn btn-primary">Войти</button>
+        <div id="login-error" class="error"></div>
+      </form>
+    </div>
+
+    <!-- Экран админ-панели (показывается после входа) -->
+    <div id="admin-screen" class="screen" style="display:none;">
+      <header class="app-header">
+        <div>
+          <h1>Админ-панель столовой</h1>
+          <div class="muted sub">Кто поел, кто может кушать, льготы</div>
+        </div>
+        <div class="user-info" id="user-info"></div>
+        <button id="logout-btn" class="btn btn-danger">Выход</button>
+      </header>
+
+      <main class="grid">
+        <!-- Кто поел сегодня -->
+        <section class="card">
+          <div class="section-header">
+            <h2>Поели сегодня</h2>
+            <button id="refresh-today" class="btn btn-secondary btn-small">Обновить</button>
+          </div>
+          <div id="today-empty" class="empty">Сегодня ещё никто не есть.</div>
+          <table id="today-table">
+            <thead>
+              <tr>
+                <th>Время</th>
+                <th>Имя</th>
+                <th>Группа</th>
+                <th>Телефон</th>
+                <th>Льготы</th>
+                <th>Действие</th>
+              </tr>
+            </thead>
+            <tbody id="today-body"></tbody>
+          </table>
+        </section>
+
+        <!-- Студенты (кто может кушать) -->
+        <section class="card">
+          <div class="section-header">
+            <h2>Студенты (могут кушать)</h2>
+            <div class="search-box">
+              <input type="text" id="student-search" placeholder="Поиск по имени, группе, телефону" />
+            </div>
+          </div>
+          <div id="students-empty" class="empty">Студентов не найдено.</div>
+          <table id="students-table">
+            <thead>
+              <tr>
+                <th>Имя</th>
+                <th>Группа</th>
+                <th>Телефон</th>
+                <th>Льготы</th>
+                <th>Поел сегодня</th>
+                <th>Действие</th>
+              </tr>
+            </thead>
+            <tbody id="students-body"></tbody>
+          </table>
+        </section>
+      </main>
+
+      <div id="api-error" class="error" style="margin-top:12px;"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

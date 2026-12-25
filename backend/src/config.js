@@ -7,6 +7,7 @@ const config = {
   maxApiBase: process.env.MAX_API_BASE || 'https://platform-api.max.ru',
   botUsername: process.env.BOT_USERNAME || '',
   publicWebUrl: process.env.PUBLIC_WEB_URL || 'http://localhost:8080',
+  webAdminSecret: process.env.WEB_ADMIN_SECRET || 'change-me-in-production',
 };
 
 module.exports = { config };

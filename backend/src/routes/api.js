@@ -67,6 +67,13 @@ router.post('/me/eat', authMiddleware, async (req, res, next) => {
     if (!status.user) return res.status(400).json({ error: 'user_not_found' });
     if (!status.registered) return res.status(400).json({ error: 'not_registered' });
 
+    if (!status.hasBenefit) {
+      return res.status(403).json({
+        error: 'no_benefit',
+        message: 'У вас нет льготы. Отметка питания недоступна.',
+      });
+    }
+
     const result = await markMealForUserId(status.user.id);
     res.json({
       ok: true,

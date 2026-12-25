@@ -8,6 +8,7 @@ const TABS = [
   { id: 'profile', label: 'Профиль' },
   { id: 'admin', label: 'Админка' },
 ];
+const hasBenefit = !!me?.hasBenefit;
 
 function normalizePhoneInput(v) {
   return String(v || '').replace(/\D/g, '').slice(0, 11);
@@ -166,77 +167,81 @@ export default function App() {
     }
   }
 
-async function startScanner() {
-  setError('');
-  setNotice('');
+  async function startScanner() {
+    setError('');
+    setNotice('');
 
-  if (!registered) {
-    setError('Сначала заполните профиль.');
-    setTab('profile');
-    return;
-  }
-
-  // 1. Если доступен MAX Bridge — используем нативный сканер
-  if (window.WebApp?.openCodeReader) {
-    try {
-      // При желании — запросить доступ к камере через PermissionsManager
-      if (window.WebApp.PermissionsManager) {
-        try {
-          if (!window.WebApp.PermissionsManager.isInited) {
-            await window.WebApp.PermissionsManager.init();
-          }
-          await window.WebApp.PermissionsManager.requestAccess(
-            ['camera'],
-            'Для сканирования QR-кода'
-          );
-        } catch (permErr) {
-          const code = permErr?.error?.code;
-          if (code?.includes('app_permission_denied')) {
-            await window.WebApp.PermissionsManager.openMaxSettings();
-            return;
-          }
-          if (code?.includes('system_permission_denied')) {
-            await window.WebApp.PermissionsManager.openSystemSettings();
-            return;
-          }
-          console.warn('PermissionsManager:', permErr);
-          // не блокируем — пробуем openCodeReader
-        }
-      }
-
-      const { value } = await window.WebApp.openCodeReader(false); // false = только камера
-      if (value) {
-        await onScanSuccess(value);
-      }
+    if (!registered) {
+      setError('Сначала заполните профиль.');
+      setTab('profile');
       return;
+    }
+    if (!hasBenefit) {
+      setError('У вас нет льготы. Бесплатное питания недоступна.');
+      return;
+    }
+
+    // 1. Если доступен MAX Bridge — используем нативный сканер
+    if (window.WebApp?.openCodeReader) {
+      try {
+        // При желании — запросить доступ к камере через PermissionsManager
+        if (window.WebApp.PermissionsManager) {
+          try {
+            if (!window.WebApp.PermissionsManager.isInited) {
+              await window.WebApp.PermissionsManager.init();
+            }
+            await window.WebApp.PermissionsManager.requestAccess(
+              ['camera'],
+              'Для сканирования QR-кода'
+            );
+          } catch (permErr) {
+            const code = permErr?.error?.code;
+            if (code?.includes('app_permission_denied')) {
+              await window.WebApp.PermissionsManager.openMaxSettings();
+              return;
+            }
+            if (code?.includes('system_permission_denied')) {
+              await window.WebApp.PermissionsManager.openSystemSettings();
+              return;
+            }
+            console.warn('PermissionsManager:', permErr);
+            // не блокируем — пробуем openCodeReader
+          }
+        }
+
+        const { value } = await window.WebApp.openCodeReader(false); // false = только камера
+        if (value) {
+          await onScanSuccess(value);
+        }
+        return;
+      } catch (e) {
+        console.warn('openCodeReader failed:', e);
+        // fall through к html5-qrcode
+      }
+    }
+
+    // 2. Fallback — html5-qrcode (браузер вне MAX)
+    if (scannerRef.current) {
+      setScanActive(true);
+      return;
+    }
+    try {
+      const scanner = new Html5Qrcode(scannerDivId);
+      scannerRef.current = scanner;
+      await scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1.0 },
+        (decodedText) => { onScanSuccess(decodedText); },
+        () => { }
+      );
+      setScanActive(true);
     } catch (e) {
-      console.warn('openCodeReader failed:', e);
-      // fall through к html5-qrcode
+      console.error(e);
+      setError('Не удалось запустить камеру. Проверьте разрешение на доступ к камере.');
+      scannerRef.current = null;
+      setScanActive(false);
     }
   }
-
-  // 2. Fallback — html5-qrcode (браузер вне MAX)
-  if (scannerRef.current) {
-    setScanActive(true);
-    return;
-  }
-  try {
-    const scanner = new Html5Qrcode(scannerDivId);
-    scannerRef.current = scanner;
-    await scanner.start(
-      { facingMode: 'environment' },
-      { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1.0 },
-      (decodedText) => { onScanSuccess(decodedText); },
-      () => {}
-    );
-    setScanActive(true);
-  } catch (e) {
-    console.error(e);
-    setError('Не удалось запустить камеру. Проверьте разрешение на доступ к камере.');
-    scannerRef.current = null;
-    setScanActive(false);
-  }
-}
 
   async function stopScanner() {
     const scanner = scannerRef.current;
@@ -394,6 +399,11 @@ async function startScanner() {
             </button>
           ))}
         </nav>
+        {registered && !hasBenefit && (
+          <div className="hint">
+            У вас нет льготы. Отметка питания недоступна. Обратитесь к администратору.
+          </div>
+        )}
 
         {error && <div className="banner error">{error}</div>}
         {notice && <div className="banner ok">{notice}</div>}
@@ -417,11 +427,11 @@ async function startScanner() {
 
             <div className="actions">
               {!scanActive ? (
-                <button className="primary" onClick={startScanner} disabled={scanBusy}>Сканировать QR</button>
+                <button className="primary" onClick={startScanner} disabled={scanBusy || !hasBenefit}>Сканировать QR</button>
               ) : (
-                <button className="secondary" onClick={stopScanner} disabled={scanBusy}>Остановить камеру</button>
+                <button className="secondary" onClick={stopScanner} disabled={scanBusy || !hasBenefit}>Остановить камеру</button>
               )}
-              <button className="secondary" onClick={() => markEat('manual')} disabled={!registered || scanBusy}>
+              <button className="secondary" onClick={() => markEat('manual')} disabled={!registered || scanBusy || !hasBenefit}>
                 Отметить вручную
               </button>
             </div>

@@ -30,12 +30,13 @@ services:
       PORT: 3001
       DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-qr_st}
       MAX_BOT_TOKEN: ${MAX_BOT_TOKEN:-}
-      MAX_API_BASE: ${MAX_API_BASE:-https://platform-api.max.ru}
+      MAX_API_BASE: ${MAX_API_BASE:-https://platform-api2.max.ru}
       BOT_USERNAME: ${BOT_USERNAME:-}
       INITDATA_SECRET: ${INITDATA_SECRET:-}
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-}
       NODE_EXTRA_CA_CERTS: /usr/local/share/ca-certificates/ca-bundle.pem
     volumes:
+      - ./db:/db:ro
       - ./certs/ca-bundle.pem:/usr/local/share/ca-certificates/ca-bundle.pem:ro
     # Backend доступен только внутри Docker-сети (miniapp проксирует /api).
     expose:

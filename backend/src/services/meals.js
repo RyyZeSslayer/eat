@@ -83,13 +83,25 @@ async function getTodayMealForUserId(userId) {
 
 async function getUserStatus(maxUserId) {
   const user = await getUserByMaxId(maxUserId);
-  if (!user) return { user: null, registered: false, eatenToday: false, meal: null };
+  if (!user) return { user: null, registered: false, eatenToday: false, meal: null, hasBenefit: false };
+
   const meal = await getTodayMealForUserId(user.id);
+
+  // Льготы хранятся в students.benefit_ids через запятую
+  const { rows: stRows } = await query(
+    'SELECT benefit_ids FROM students WHERE user_id = $1',
+    [user.id]
+  );
+  const benefitIds = String(stRows[0]?.benefit_ids || '')
+    .split(',').map(s => s.trim()).filter(Boolean);
+
   return {
     user,
     registered: Boolean(user.name && user.group && user.phone),
     eatenToday: Boolean(meal),
     meal,
+    hasBenefit: benefitIds.length > 0,
+    benefitIds,
   };
 }
 

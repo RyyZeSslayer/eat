@@ -82,6 +82,15 @@ async function handleEatFlow({ maxUser, chatId }) {
     return;
   }
 
+  if (!status.hasBenefit) {
+    await sendMaxMessage({
+      userId: maxUser.maxUserId,
+      chatId,
+      text: 'У вас нет льготы. Отметка питания недоступна. Обратитесь к администратору.',
+    });
+    return;
+  }
+
   const result = await markMealForUserId(dbUser.id);
   await sendMaxMessage({
     userId: maxUser.maxUserId,

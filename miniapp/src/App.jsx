@@ -8,7 +8,6 @@ const TABS = [
   { id: 'profile', label: 'Профиль' },
   { id: 'admin', label: 'Админка' },
 ];
-const hasBenefit = !!me?.hasBenefit;
 
 function normalizePhoneInput(v) {
   return String(v || '').replace(/\D/g, '').slice(0, 11);
@@ -52,6 +51,7 @@ export default function App() {
 
   const registered = !!me?.registered;
   const eatenToday = !!me?.eatenToday;
+  const hasBenefit = !!me?.hasBenefit;
 
   async function loadAll() {
     setLoading(true);
@@ -86,13 +86,12 @@ export default function App() {
   useEffect(() => {
     loadAll();
     return () => {
-      stopScanner().catch(() => { });
+      stopScanner().catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    // При первом открытии вкладки админки после выяснения роли
     if (tab === 'admin' && isAdmin && benefits.length === 0 && students.length === 0) {
       Promise.all([loadBenefits(), loadStudents()]).catch((e) => setError(e.message));
     }
@@ -127,7 +126,11 @@ export default function App() {
       setMe(meData);
       return res;
     } catch (e) {
-      setError(e.data?.message || e.message || 'Ошибка отметки питания');
+      if (e.status === 403 && e.data?.error === 'no_benefit') {
+        setError(e.data?.message || 'У вас нет льготы. Отметка питания недоступна. Обратитесь к администратору.');
+      } else {
+        setError(e.data?.message || e.message || 'Ошибка отметки питания');
+      }
       throw e;
     }
   }
@@ -135,10 +138,8 @@ export default function App() {
   function isEatQr(text) {
     const t = String(text || '').trim();
     if (!t) return false;
-    // Принимаем полную ссылку MAX или любой текст/URL, где есть start=eat
     if (t.includes('start=eat')) return true;
     if (t === 'eat') return true;
-    // Также разрешаем QR с ключевым словом для столовой
     if (t.toLowerCase() === 'canteen-eat') return true;
     return false;
   }
@@ -157,11 +158,17 @@ export default function App() {
       setTab('profile');
       return;
     }
+    if (!hasBenefit) {
+      setError('У вас нет льготы. Отметка питания недоступна. Обратитесь к администратору.');
+      return;
+    }
     if (scanBusy) return;
     setScanBusy(true);
     try {
       await markEat('qr');
       await stopScanner();
+    } catch {
+      // ошибка уже показана в markEat
     } finally {
       setScanBusy(false);
     }
@@ -170,21 +177,19 @@ export default function App() {
   async function startScanner() {
     setError('');
     setNotice('');
-
     if (!registered) {
       setError('Сначала заполните профиль.');
       setTab('profile');
       return;
     }
     if (!hasBenefit) {
-      setError('У вас нет льготы. Бесплатное питания недоступна.');
+      setError('У вас нет льготы. Отметка питания недоступна. Обратитесь к администратору.');
       return;
     }
 
     // 1. Если доступен MAX Bridge — используем нативный сканер
     if (window.WebApp?.openCodeReader) {
       try {
-        // При желании — запросить доступ к камере через PermissionsManager
         if (window.WebApp.PermissionsManager) {
           try {
             if (!window.WebApp.PermissionsManager.isInited) {
@@ -205,11 +210,10 @@ export default function App() {
               return;
             }
             console.warn('PermissionsManager:', permErr);
-            // не блокируем — пробуем openCodeReader
           }
         }
 
-        const { value } = await window.WebApp.openCodeReader(false); // false = только камера
+        const { value } = await window.WebApp.openCodeReader(false);
         if (value) {
           await onScanSuccess(value);
         }
@@ -232,7 +236,7 @@ export default function App() {
         { facingMode: 'environment' },
         { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1.0 },
         (decodedText) => { onScanSuccess(decodedText); },
-        () => { }
+        () => {}
       );
       setScanActive(true);
     } catch (e) {
@@ -348,8 +352,6 @@ export default function App() {
       const params = new URLSearchParams();
       Object.entries(exportFilters).forEach(([k, v]) => { if (v) params.set(k, v); });
 
-      // Экспорт делаем отдельным fetch, чтобы скачать файл (blob)
-      // (заголовки авторизации повторяем вручную)
       const initData = window?.WebApp?.initData || window?.Telegram?.WebApp?.initData || new URLSearchParams(window.location.search).get('initData') || '';
       const headers = {};
       if (initData) headers['x-max-init-data'] = initData;
@@ -399,11 +401,6 @@ export default function App() {
             </button>
           ))}
         </nav>
-        {registered && !hasBenefit && (
-          <div className="hint">
-            У вас нет льготы. Отметка питания недоступна. Обратитесь к администратору.
-          </div>
-        )}
 
         {error && <div className="banner error">{error}</div>}
         {notice && <div className="banner ok">{notice}</div>}
@@ -425,11 +422,17 @@ export default function App() {
             </div>
             <div className="muted center">{lastMealText}</div>
 
+            {registered && !hasBenefit && (
+              <div className="hint">
+                У вас нет льготы. Отметка питания недоступна. Обратитесь к администратору.
+              </div>
+            )}
+
             <div className="actions">
               {!scanActive ? (
                 <button className="primary" onClick={startScanner} disabled={scanBusy || !hasBenefit}>Сканировать QR</button>
               ) : (
-                <button className="secondary" onClick={stopScanner} disabled={scanBusy || !hasBenefit}>Остановить камеру</button>
+                <button className="secondary" onClick={stopScanner} disabled={scanBusy}>Остановить камеру</button>
               )}
               <button className="secondary" onClick={() => markEat('manual')} disabled={!registered || scanBusy || !hasBenefit}>
                 Отметить вручную
@@ -478,6 +481,9 @@ export default function App() {
             </div>
             <div className="muted small">
               Статус: {registered ? 'зарегистрирован' : 'не зарегистрирован'}
+            </div>
+            <div className="muted small">
+              Льгота: {hasBenefit ? 'есть' : 'нет'}
             </div>
           </section>
         )}

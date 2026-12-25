@@ -70,7 +70,7 @@ router.post('/me/eat', authMiddleware, async (req, res, next) => {
     if (!status.hasBenefit) {
       return res.status(403).json({
         error: 'no_benefit',
-        message: 'У вас нет льготы. Отметка питания недоступна.',
+        message: 'У вас нет льготы. Отметка питания недоступна. Обратитесь к администратору.',
       });
     }
 

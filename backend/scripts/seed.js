@@ -20,6 +20,7 @@ async function main() {
     const name = 'Павел Павлович Трусов';
     const group = 'ИСр24-1';
     const phone = '9632905742';
+    const benefits = 'Многодетная семья';
 
     const { rows: existingUsers } = await client.query(
       'SELECT id FROM users WHERE max_user_id = $1',
@@ -47,18 +48,25 @@ async function main() {
     // 2. Студент (students)
     await client.query(
       `INSERT INTO students (user_id, name, "group", benefit_ids)
-       VALUES ($1, $2, $3, '')
+       VALUES ($1, $2, $3, '1')
        ON CONFLICT (user_id) DO UPDATE SET name = EXCLUDED.name, "group" = EXCLUDED."group", updated_at = NOW()`,
       [userId, name, group]
     );
+    
+    // 3. Льготы
+    await client.query(
+      `INSERT INTO benefits (name)
+       VALUES ($1)`,
+      [benefits]
+    );
 
-    // 3. Администратор (admins)
+    // 4. Администратор (admins)
     await client.query(
       `INSERT INTO admins (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
       [userId]
     );
 
-    // 4. Учётные данные для веб-админки (телефон + пароль root)
+    // 5. Учётные данные для веб-админки (телефон + пароль root)
     const passwordHash = await bcrypt.hash('root', 10);
     await client.query(
       `INSERT INTO web_admin_creds (phone, password_hash)
@@ -69,7 +77,7 @@ async function main() {
 
     await client.query('COMMIT');
     console.log('Сидирование завершено успешно.');
-    console.log(`Пользователь: ${name} (${phone}), группа: ${group}`);
+    console.log(`Пользователь: ${name} (${phone}), группа: ${group}, льгота: ${benefits}`);
     console.log('Роль: администратор (admins + web_admin_creds)');
     console.log('Пароль для входа в веб-админку: root');
   } catch (e) {

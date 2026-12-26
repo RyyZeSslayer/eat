@@ -188,7 +188,8 @@ router.get('/admin/students', authMiddleware, requireAdmin, async (req, res, nex
          u.max_user_id
        FROM students s
        JOIN users u ON u.id = s.user_id
-       ${where}
+       WHERE NOT EXISTS (SELECT 1 FROM admins a WHERE a.user_id = u.id)
+       ${where ? `AND ${where.slice(6)}` : ''}
        ORDER BY s.id DESC
        LIMIT $${params.length}`,
       params
@@ -264,12 +265,9 @@ router.delete('/admin/students/:id', authMiddleware, requireAdmin, async (req, r
       [req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'not_found' });
-    await withTransaction(async (client) => {
-      await client.query('DELETE FROM students WHERE id = $1', [req.params.id]);
-      if (String(rows[0].max_user_id || '').startsWith('manual:')) {
-        await client.query('DELETE FROM users WHERE id = $1', [rows[0].user_id]);
-      }
-    });
+    // Удаляем только запись студента. Пользователя (users) и приёмы пищи (meals)
+    // НЕ трогаем — история питания должна остаться.
+    await query('DELETE FROM students WHERE id = $1', [req.params.id]);
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -287,6 +285,8 @@ router.get('/admin/export/meals.xlsx', authMiddleware, requireAdmin, async (req,
     if (userId) { params.push(userId); where.push(`m.user_id = $${params.length}`); }
     // Фильтр по льготе: в students.benefit_ids ID хранятся через запятую
     if (benefitId) { params.push(`%,${String(benefitId)},%`); where.push(`(',' || COALESCE(s.benefit_ids,'') || ',') LIKE $${params.length}`); }
+    // Только студенты, не администраторы
+    where.push(`NOT EXISTS (SELECT 1 FROM admins a WHERE a.user_id = u.id)`);
 
     let orderBy = 'm.eaten_at ASC, m.id ASC';
     if (sort === 'alpha') orderBy = 'LOWER(s.name) ASC, m.eaten_at ASC';
@@ -307,7 +307,7 @@ router.get('/admin/export/meals.xlsx', authMiddleware, requireAdmin, async (req,
         COALESCE(string_agg(DISTINCT b.name, ', ' ORDER BY b.name), '') AS benefit_names
       FROM meals m
       JOIN users u ON u.id = m.user_id
-      LEFT JOIN students s ON s.user_id = u.id
+      INNER JOIN students s ON s.user_id = u.id
       LEFT JOIN benefits b ON (',' || COALESCE(s.benefit_ids,'') || ',') LIKE '%,' || b.id::text || ',%'
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       GROUP BY m.id, m.meal_date, m.eaten_at, u.id, u.phone, s.name, s."group", s.benefit_ids

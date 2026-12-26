@@ -10,6 +10,7 @@ function parseBenefitIds(value) {
 }
 
 // Возвращает студентов с отметками о питании за указанный день/период.
+// Администраторы (из таблицы admins) в отчёт не попадают.
 // sort: 'alpha' | 'benefit' | 'eaten-first'
 // groupWithinBenefit: 'alpha' | 'eaten-first'
 async function getReportData({ date, from, to, sort, benefitId, groupWithinBenefit }) {
@@ -18,18 +19,18 @@ async function getReportData({ date, from, to, sort, benefitId, groupWithinBenef
 
   if (date) {
     params.push(date);
-    where.push(`m.meal_date = $${params.length}`);
+    where.push(`meal_date = $${params.length}`);
   }
   if (from) {
     params.push(from);
-    where.push(`m.meal_date >= $${params.length}`);
+    where.push(`meal_date >= $${params.length}`);
   }
   if (to) {
     params.push(to);
-    where.push(`m.meal_date <= $${params.length}`);
+    where.push(`meal_date <= $${params.length}`);
   }
 
-  // Сначала забираем всех студентов, затем левым соединением накладываем приём пищи
+  // Все студенты (исключаем администраторов)
   const baseSql = `
     SELECT
       s.id AS student_id,
@@ -42,10 +43,11 @@ async function getReportData({ date, from, to, sort, benefitId, groupWithinBenef
     FROM students s
     JOIN users u ON u.id = s.user_id
     LEFT JOIN benefits b ON (',' || COALESCE(s.benefit_ids, '') || ',') LIKE '%,' || b.id::text || ',%'
+    WHERE NOT EXISTS (SELECT 1 FROM admins a WHERE a.user_id = u.id)
     GROUP BY s.id, s.user_id, s.name, s."group", u.phone, s.benefit_ids
   `;
 
-  // Подзапрос приёмов пищи в диапазоне
+  // Приёмы пищи в диапазоне
   const mealWhere = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const mealSql = `
     SELECT user_id, meal_date, eaten_at
@@ -66,11 +68,6 @@ async function getReportData({ date, from, to, sort, benefitId, groupWithinBenef
 
   const rows = students.map((s) => {
     const benefitIds = parseBenefitIds(s.benefit_ids);
-    const benefits = benefitIds.map((id) => {
-      const b = s.benefit_names ? s.benefit_names.split(', ').find((n) => n) : null;
-      return { id, name: s.benefit_names ? String(s.benefit_names) : '' };
-    });
-    // Упрощённо: benefit_names — строка через запятую
     const benefitList = s.benefit_names ? String(s.benefit_names).split(', ').filter(Boolean) : [];
     // Дата отчёта: если передана конкретная дата — берем её, иначе ищем любую отметку
     let reportDate = date;

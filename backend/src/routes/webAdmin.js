@@ -67,7 +67,8 @@ router.get('/meals/today', webAdminAuth, async (req, res, next) => {
        JOIN users u ON u.id = s.user_id
        LEFT JOIN meals m ON m.user_id = s.user_id AND m.meal_date = CURRENT_DATE
        LEFT JOIN benefits b ON ${benefitIdsSql('s')}
-       ${where}
+       WHERE NOT EXISTS (SELECT 1 FROM admins a WHERE a.user_id = u.id)
+       ${where ? `AND ${where.slice(6)}` : ''}
        GROUP BY s.id, s.user_id, s.name, s."group", s.benefit_ids, m.id, m.eaten_at
        ORDER BY (m.id IS NOT NULL) DESC, m.eaten_at ASC NULLS LAST, LOWER(s.name) ASC, s.id ASC`,
       params
@@ -137,7 +138,8 @@ router.get('/students', webAdminAuth, async (req, res, next) => {
        FROM students s
        JOIN users u ON u.id = s.user_id
        LEFT JOIN benefits b ON ${benefitIdsSql('s')}
-       ${where}
+       WHERE NOT EXISTS (SELECT 1 FROM admins a WHERE a.user_id = u.id)
+       ${where ? `AND ${where.slice(6)}` : ''}
        GROUP BY s.id, s.user_id, s.name, s."group", u.phone, u.max_user_id, s.benefit_ids
        ORDER BY LOWER(s.name) ASC, s.id ASC
        LIMIT $${params.length}`,
@@ -245,16 +247,11 @@ router.delete('/students/:id', webAdminAuth, async (req, res, next) => {
     );
     if (!rows[0]) return res.status(404).json({ error: 'not_found', message: 'Студент не найден' });
 
-    await withTransaction(async (client) => {
-      await client.query('DELETE FROM students WHERE id = $1', [req.params.id]);
-      // Пользователя, созданного администратором вручную, удаляем вместе с ним.
-      // Реального пользователя из мини-приложения оставляем в users.
-      if (String(rows[0].max_user_id || '').startsWith('manual:')) {
-        await client.query('DELETE FROM users WHERE id = $1', [rows[0].user_id]);
-      }
-    });
+        // Удаляем только запись студента. Пользователя (users) и приёмы пищи (meals)
+    // НЕ трогаем — история питания должна остаться.
+    await query('DELETE FROM students WHERE id = $1', [req.params.id]);
 
-    res.json({ ok: true, message: 'Студент удалён' });
+    res.json({ ok: true, message: 'Студент удалён из списка, история питания сохранена' });
   } catch (e) { next(e); }
 });
 

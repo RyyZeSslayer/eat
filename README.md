@@ -170,7 +170,7 @@ npm -v
 Ключ и репозиторий Docker:
 
 ```bash
-sudo apt install -y docker.io docker-compose-v2
+sudo apt install -y docker.io docker-compose-v2 docker-buildx
 docker --version
 docker compose version
 ```

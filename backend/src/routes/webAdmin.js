@@ -451,7 +451,76 @@ router.get('/reports/export.xlsx', webAdminAuth, async (req, res, next) => {
       // Автоширина имён
       ws.getColumn('name').width = 30;
       ws.getColumn('benefits').width = 30;
+
+      // Итоги по дню
+      const ateCount = dayRows.filter((r) => r.ate_today).length;
+      const notAteCount = dayRows.length - ateCount;
+
+      // Определяем последнюю занятую строку (учитывая группировку по льготам)
+      const lastDataRow = ws.rowCount;
+
+      // Добавляем 2 пустые строки
+      ws.addRow([]);
+      ws.addRow([]);
+
+      const totalRow = lastDataRow + 3;
+      ws.getRow(totalRow).getCell('A').value = 'ИТОГО:';
+      ws.getRow(totalRow).getCell('B').value = `Поело: ${ateCount}`;
+      ws.getRow(totalRow).getCell('C').value = `Не ело: ${notAteCount}`;
+      ws.getRow(totalRow).getCell('D').value = `Всего: ${dayRows.length}`;
+      ws.getRow(totalRow).font = { bold: true };
+      ws.getRow(totalRow).fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFF2F2F2' },
+      };
     }
+
+    // Итоговый лист
+    const summarySheet = wb.addWorksheet('ИТОГИ');
+    summarySheet.columns = [
+      { header: 'Дата', key: 'date', width: 14 },
+      { header: 'Поело', key: 'ate', width: 10 },
+      { header: 'Не ело', key: 'notAte', width: 12 },
+      { header: 'Всего', key: 'total', width: 10 },
+    ];
+    summarySheet.getRow(1).font = { bold: true };
+    summarySheet.getRow(1).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF1F2937' },
+    };
+    summarySheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+
+    let grandAte = 0;
+    let grandNotAte = 0;
+    let grandTotal = 0;
+    for (const d of dateKeys) {
+      const dayRows = byDate[d];
+      const ateCount = dayRows.filter((r) => r.ate_today).length;
+      const notAteCount = dayRows.length - ateCount;
+      grandAte += ateCount;
+      grandNotAte += notAteCount;
+      grandTotal += dayRows.length;
+      summarySheet.addRow({
+        date: dayjs(d).format('DD.MM.YYYY'),
+        ate: ateCount,
+        notAte: notAteCount,
+        total: dayRows.length,
+      });
+    }
+    summarySheet.addRow({
+      date: 'ИТОГО:',
+      ate: grandAte,
+      notAte: grandNotAte,
+      total: grandTotal,
+    });
+    summarySheet.getRow(summarySheet.rowCount).font = { bold: true };
+    summarySheet.getRow(summarySheet.rowCount).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFF2F2F2' },
+    };
 
     const fileName = `otchet_${dayjs().format('YYYY-MM-DD_HH-mm')}.xlsx`;
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -555,6 +624,38 @@ router.get('/reports/export.doc', webAdminAuth, async (req, res, next) => {
       }
       html += `</div>`;
     }
+
+    // Итоги по всем дням
+    let grandAte = 0;
+    let grandNotAte = 0;
+    let grandTotal = 0;
+    for (const d of dateKeys) {
+      const dayRows = byDate[d];
+      const ateCount = dayRows.filter((r) => r.ate_today).length;
+      const notAteCount = dayRows.length - ateCount;
+      grandAte += ateCount;
+      grandNotAte += notAteCount;
+      grandTotal += dayRows.length;
+    }
+    html += `
+    <div style="margin-top: 30px; border: 2px solid #1f2937; border-radius: 6px; padding: 14px 18px; background: #f2f4f7;">
+      <h2 style="margin: 0 0 10px; font-size: 15px; color: #1f2937;">ИТОГИ</h2>
+      <table style="border-collapse: collapse; width: auto; font-size: 12px;">
+        <tr>
+          <td style="border: 1px solid #9ca3af; padding: 6px 10px; font-weight: bold;">Всего записей</td>
+          <td style="border: 1px solid #9ca3af; padding: 6px 10px; font-weight: bold;">${grandTotal}</td>
+        </tr>
+        <tr>
+          <td style="border: 1px solid #9ca3af; padding: 6px 10px; color: #0f7669; font-weight: bold;">Поело</td>
+          <td style="border: 1px solid #9ca3af; padding: 6px 10px; color: #0f7669; font-weight: bold;">${grandAte}</td>
+        </tr>
+        <tr>
+          <td style="border: 1px solid #9ca3af; padding: 6px 10px; color: #6b7280; font-weight: bold;">Не ело</td>
+          <td style="border: 1px solid #9ca3af; padding: 6px 10px; color: #6b7280; font-weight: bold;">${grandNotAte}</td>
+        </tr>
+      </table>
+    </div>
+`;
 
     html += `</body></html>`;
 

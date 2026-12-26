@@ -16,6 +16,10 @@ function extractText(update) {
 }
 
 function extractPayload(update) {
+  // bot_started (переход по диплинку ?start=eat): payload — строка в корне Update
+  if (typeof update?.payload === 'string' && update.payload.trim()) {
+    return update.payload.trim();
+  }
   return (
     update?.payload?.payload ||
     update?.message?.payload ||
@@ -108,36 +112,24 @@ async function handleEatFlow({ maxUser, chatId }) {
   });
 }
 
+const BOT_ABOUT_TEXT =
+  'Этот бот предназначен для отметки питания в столовой.\n\n' +
+  'Отметить питание можно один раз в день по QR-коду через мини-приложение «Столовая». ' +
+  'Отметка доступна только студентам с льготой.';
+
 async function handleStart({ maxUser, chatId, arg }) {
   const dbUser = await ensureDbUserFromMax(maxUser);
   if (!dbUser) return;
-  const status = await getUserStatus(maxUser.maxUserId);
 
-  if (arg === 'eat') {
+  if (String(arg || '').trim().toLowerCase() === 'eat') {
     await handleEatFlow({ maxUser, chatId });
-    return;
-  }
-
-  if (!status.registered) {
-    await sendMaxMessage({
-      userId: maxUser.maxUserId,
-      chatId,
-      text:
-        'Привет! Это бот столовой.\n\n' +
-        'Чтобы отмечать питание, зарегистрируйтесь в мини-приложении (имя, группа, номер телефона).\n' +
-        'После регистрации можно будет сканировать QR-код или открыть ссылку вида:\n' +
-        `https://max.ru/${config.botUsername || '<bot>'}?start=eat`,
-    });
     return;
   }
 
   await sendMaxMessage({
     userId: maxUser.maxUserId,
     chatId,
-    text:
-      'Вы зарегистрированы.\n' +
-      'Для отметки питания откройте мини-приложение и отсканируйте QR-код, либо перейдите по ссылке:\n' +
-      `https://max.ru/${config.botUsername || '<bot>'}?start=eat`,
+    text: BOT_ABOUT_TEXT,
   });
 }
 
@@ -170,7 +162,14 @@ async function processUpdate(update) {
 
   if (await handleContactMessage(update, maxUser, chatId)) return;
 
-  if (payload === 'eat') {
+  // Переход по диплинку https://max.ru/<BOT>?start=eat приходит событием bot_started
+  // с параметром payload = "eat" (не текстом "/start eat").
+  if (update?.update_type === 'bot_started') {
+    await handleStart({ maxUser, chatId, arg: payload || '' });
+    return;
+  }
+
+  if (String(payload || '').trim().toLowerCase() === 'eat') {
     await handleEatFlow({ maxUser, chatId });
     return;
   }
@@ -204,7 +203,7 @@ async function processUpdate(update) {
   }
 
   if (isStartCommand(text)) {
-    const arg = parseStartArg(text) || (payload && payload !== 'start' ? String(payload) : '');
+    const arg = parseStartArg(text) || (payload && String(payload).toLowerCase() !== 'start' ? String(payload) : '');
     await handleStart({ maxUser, chatId, arg });
     return;
   }

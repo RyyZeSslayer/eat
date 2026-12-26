@@ -1,4 +1,5 @@
 const express = require('express');
+const dayjs = require('dayjs');
 const { webAdminAuth } = require('../middleware/webAuth');
 const { query, withTransaction } = require('../db');
 const { verifyPassword, generateToken, normalizePhone10 } = require('../services/webAuth');
@@ -9,6 +10,8 @@ const {
   findStudentRow,
   createStudent,
 } = require('../services/students');
+const { getReportData, getAvailableDates } = require('../services/reports');
+const ExcelJS = require('exceljs');
 
 const router = express.Router();
 
@@ -319,6 +322,249 @@ router.delete('/benefits/:id', webAdminAuth, async (req, res, next) => {
     const deleted = await deleteBenefitAndDetach(req.params.id);
     if (!deleted) return res.status(404).json({ error: 'not_found', message: 'Льгота не найдена' });
     res.json({ ok: true, message: 'Льгота удалена' });
+  } catch (e) { next(e); }
+});
+
+// --- Отчёты: данные для предпросмотра ---
+router.get('/reports/data', webAdminAuth, async (req, res, next) => {
+  try {
+    const { date, from, to, sort = 'alpha', benefitId, groupWithin = 'alpha' } = req.query;
+    const rows = await getReportData({
+      date: date || null,
+      from: from || null,
+      to: to || null,
+      sort,
+      benefitId: benefitId || null,
+      groupWithinBenefit: groupWithin,
+    });
+
+    // Фильтр по льготе на фронтенде/бэкенде (если передана benefitId)
+    let filtered = rows;
+    if (benefitId) {
+      filtered = rows.filter((r) => r.benefit_ids.includes(String(benefitId)));
+    }
+
+    res.json({ rows: filtered, total: filtered.length });
+  } catch (e) { next(e); }
+});
+
+// --- Отчёты: доступные даты ---
+router.get('/reports/dates', webAdminAuth, async (_req, res, next) => {
+  try {
+    const dates = await getAvailableDates();
+    res.json(dates);
+  } catch (e) { next(e); }
+});
+
+// --- Отчёты: экспорт в Excel (по листу на каждый день) ---
+router.get('/reports/export.xlsx', webAdminAuth, async (req, res, next) => {
+  try {
+    const { date, from, to, sort = 'alpha', benefitId, groupWithin = 'alpha' } = req.query;
+    const rows = await getReportData({
+      date: date || null,
+      from: from || null,
+      to: to || null,
+      sort,
+      benefitId: benefitId || null,
+      groupWithinBenefit: groupWithin,
+    });
+
+    let filtered = rows;
+    if (benefitId) {
+      filtered = rows.filter((r) => r.benefit_ids.includes(String(benefitId)));
+    }
+
+    // Группируем по дате отчёта
+    const byDate = {};
+    for (const r of filtered) {
+      const d = r.report_date || dayjs().format('YYYY-MM-DD');
+      if (!byDate[d]) byDate[d] = [];
+      byDate[d].push(r);
+    }
+
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'Админ-панель столовой';
+    wb.title = 'Отчёт по питанию';
+
+    const dateKeys = Object.keys(byDate).sort();
+
+    for (const d of dateKeys) {
+      const sheetName = dayjs(d).format('DD-MM-YYYY');
+      const ws = wb.addWorksheet(sheetName);
+
+      ws.columns = [
+        { header: '#', key: 'num', width: 6 },
+        { header: 'ФИО', key: 'name', width: 30 },
+        { header: 'Группа', key: 'group', width: 14 },
+        { header: 'Льготы', key: 'benefits', width: 30 },
+        { header: 'Поел', key: 'ate', width: 10 },
+        { header: 'Время', key: 'time', width: 14 },
+      ];
+
+      ws.getRow(1).font = { bold: true };
+      ws.getRow(1).fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF1F2937' },
+      };
+      ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+
+      const dayRows = byDate[d];
+      if (sort === 'benefit') {
+        // Сгруппировать по льготе внутри листа
+        const byBenefit = {};
+        for (const r of dayRows) {
+          const key = r.benefit || 'Без льготы';
+          if (!byBenefit[key]) byBenefit[key] = [];
+          byBenefit[key].push(r);
+        }
+        let rowNum = 2;
+        const benefitKeys = Object.keys(byBenefit).sort();
+        for (const bk of benefitKeys) {
+          const groupRows = byBenefit[bk];
+          ws.mergeCells(`A${rowNum}:F${rowNum}`);
+          const hRow = ws.getRow(rowNum);
+          hRow.getCell('A').value = bk;
+          hRow.font = { bold: true, size: 12, color: { argb: 'FF0F766E' } };
+          hRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } };
+          rowNum++;
+          for (const [i, r] of groupRows.entries()) {
+            const row = ws.getRow(rowNum);
+            row.getCell('num').value = rowNum - 1;
+            row.getCell('name').value = r.name;
+            row.getCell('group').value = r.group;
+            row.getCell('benefits').value = r.benefit_names.join(', ');
+            row.getCell('ate').value = r.ate_today ? 'Да' : 'Нет';
+            row.getCell('time').value = r.eaten_at ? dayjs(r.eaten_at).format('HH:mm:ss') : '—';
+            rowNum++;
+          }
+        }
+      } else {
+        for (const [i, r] of dayRows.entries()) {
+          const row = ws.getRow(i + 2);
+          row.getCell('num').value = i + 1;
+          row.getCell('name').value = r.name;
+          row.getCell('group').value = r.group;
+          row.getCell('benefits').value = r.benefit_names.join(', ');
+          row.getCell('ate').value = r.ate_today ? 'Да' : 'Нет';
+          row.getCell('time').value = r.eaten_at ? dayjs(r.eaten_at).format('HH:mm:ss') : '—';
+        }
+      }
+
+      // Автоширина имён
+      ws.getColumn('name').width = 30;
+      ws.getColumn('benefits').width = 30;
+    }
+
+    const fileName = `otchet_${dayjs().format('YYYY-MM-DD_HH-mm')}.xlsx`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    await wb.xlsx.write(res);
+    res.end();
+  } catch (e) { next(e); }
+});
+
+// --- Отчёты: экспорт в Word (HTML-документ) ---
+router.get('/reports/export.doc', webAdminAuth, async (req, res, next) => {
+  try {
+    const { date, from, to, sort = 'alpha', benefitId, groupWithin = 'alpha' } = req.query;
+    const rows = await getReportData({
+      date: date || null,
+      from: from || null,
+      to: to || null,
+      sort,
+      benefitId: benefitId || null,
+      groupWithinBenefit: groupWithin,
+    });
+
+    let filtered = rows;
+    if (benefitId) {
+      filtered = rows.filter((r) => r.benefit_ids.includes(String(benefitId)));
+    }
+
+    const byDate = {};
+    for (const r of filtered) {
+      const d = r.report_date || dayjs().format('YYYY-MM-DD');
+      if (!byDate[d]) byDate[d] = [];
+      byDate[d].push(r);
+    }
+
+    const dateKeys = Object.keys(byDate).sort();
+
+    let html = `
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Отчёт по питанию</title>
+<style>
+  body { font-family: Arial, sans-serif; font-size: 12px; color: #1f2937; }
+  h1 { font-size: 18px; text-align: center; margin-bottom: 20px; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 24px; }
+  th, td { border: 1px solid #9ca3af; padding: 6px 8px; text-align: left; font-size: 11px; }
+  th { background: #1f2937; color: #fff; }
+  .date-group { margin-top: 30px; page-break-before: always; }
+  .date-group:first-child { page-break-before: auto; margin-top: 0; }
+  .date-title { font-size: 14px; font-weight: bold; color: #0f766e; margin-bottom: 8px; }
+  .benefit-group { font-size: 12px; font-weight: bold; background: #ecfdf5; color: #0f766e; padding: 4px 8px; margin-top: 12px; }
+  .yes { color: #0f766e; font-weight: bold; }
+  .no { color: #6b7280; }
+</style>
+</head>
+<body>
+<h1>Отчёт по питанию столовой</h1>
+<p>Сформировано: ${dayjs().format('DD.MM.YYYY HH:mm')}</p>
+`;
+
+    for (const d of dateKeys) {
+      html += `<div class="date-group"><div class="date-title">${dayjs(d).format('DD.MM.YYYY')}</div>`;
+      const dayRows = byDate[d];
+
+      if (sort === 'benefit') {
+        const byBenefit = {};
+        for (const r of dayRows) {
+          const key = r.benefit || 'Без льготы';
+          if (!byBenefit[key]) byBenefit[key] = [];
+          byBenefit[key].push(r);
+        }
+        const bkSorted = Object.keys(byBenefit).sort();
+        for (const bk of bkSorted) {
+          html += `<div class="benefit-group">${bk} (${byBenefit[bk].length})</div>`;
+          html += `<table><thead><tr><th>#</th><th>ФИО</th><th>Группа</th><th>Поел</th><th>Время</th></tr></thead><tbody>`;
+          for (const [i, r] of byBenefit[bk].entries()) {
+            html += `<tr>
+              <td>${i + 1}</td>
+              <td>${r.name}</td>
+              <td>${r.group}</td>
+              <td class="${r.ate_today ? 'yes' : 'no'}">${r.ate_today ? 'Да' : 'Нет'}</td>
+              <td>${r.eaten_at ? dayjs(r.eaten_at).format('HH:mm:ss') : '—'}</td>
+            </tr>`;
+          }
+          html += `</tbody></table>`;
+        }
+      } else {
+        html += `<table><thead><tr><th>#</th><th>ФИО</th><th>Группа</th><th>Льготы</th><th>Поел</th><th>Время</th></tr></thead><tbody>`;
+        for (const [i, r] of dayRows.entries()) {
+          html += `<tr>
+            <td>${i + 1}</td>
+            <td>${r.name}</td>
+            <td>${r.group}</td>
+            <td>${r.benefit_names.join(', ') || '—'}</td>
+            <td class="${r.ate_today ? 'yes' : 'no'}">${r.ate_today ? 'Да' : 'Нет'}</td>
+            <td>${r.eaten_at ? dayjs(r.eaten_at).format('HH:mm:ss') : '—'}</td>
+          </tr>`;
+        }
+        html += `</tbody></table>`;
+      }
+      html += `</div>`;
+    }
+
+    html += `</body></html>`;
+
+    const fileName = `otchet_${dayjs().format('YYYY-MM-DD_HH-mm')}.doc`;
+    res.setHeader('Content-Type', 'application/msword');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.send(html);
   } catch (e) { next(e); }
 });
 

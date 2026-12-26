@@ -159,11 +159,62 @@
           </div>
         </section>
 
-        <!-- Отчёты (пусто) -->
+        <!-- Отчёты -->
         <section id="view-reports" class="view" style="display:none;">
           <div class="sheet">
-            <h2>Отчёты</h2>
-            <p class="muted">Раздел находится в разработке. Здесь будут сводки по питанию и выгрузки.</p>
+            <div class="card-toolbar">
+              <div style="display:flex;flex-direction:column;gap:10px;min-width:260px;">
+                <h2 style="margin:0;font-size:16px;">Отчёты</h2>
+                <p class="muted" style="margin:0;">Настройте фильтры и получите предпросмотр данных перед выгрузкой.</p>
+              </div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <button type="button" id="report-btn-preview" class="btn btn-primary">Предпросмотр</button>
+                <button type="button" id="report-btn-excel" class="btn btn-success-soft" disabled>Excel</button>
+                <button type="button" id="report-btn-word" class="btn btn-word-soft" disabled>Word</button>
+              </div>
+            </div>
+
+            <div style="padding:16px 18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;">
+              <div class="field">
+                <label>Конкретный день</label>
+                <input type="date" id="report-date" />
+              </div>
+              <div class="field">
+                <label>Период с</label>
+                <input type="date" id="report-from" />
+              </div>
+              <div class="field">
+                <label>по</label>
+                <input type="date" id="report-to" />
+              </div>
+              <div class="field">
+                <label>Льгота</label>
+                <select id="report-benefit"><option value="">Все льготы</option></select>
+              </div>
+              <div class="field">
+                <label>Сортировка</label>
+                <select id="report-sort">
+                  <option value="alpha">По алфавиту</option>
+                  <option value="benefit">По льготе</option>
+                  <option value="eaten-first">Сначала поевшие</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Внутри льготы</label>
+                <select id="report-group-within">
+                  <option value="alpha">По алфавиту</option>
+                  <option value="eaten-first">Сначала поевшие</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="report-api-error" class="alert alert-error" style="display:none;"></div>
+            <div id="report-preview-count" style="padding:10px 18px;font-size:13px;color:#5b6572;background:#f2f4f7;border-bottom:1px solid #d9dde2;">Найдено записей: 0</div>
+
+            <div id="report-preview" style="padding:16px 18px;overflow-x:auto;">
+              <div id="report-preview-body"></div>
+            </div>
+            <div id="report-empty" style="padding:40px 20px;text-align:center;color:#8a94a0;">Нет данных по выбранным фильтрам</div>
           </div>
         </section>
 
@@ -190,6 +241,6 @@
   <div id="modal-root"></div>
   <div id="toast-root" class="toast-root"></div>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

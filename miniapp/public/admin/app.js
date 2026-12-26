@@ -1,3 +1,5 @@
+import { initReports } from './reports.js';
+
 const API = '/api/web-admin';
 const TOKEN_KEY = 'qrst_admin_token';
 const USER_KEY = 'qrst_admin_user';
@@ -822,4 +824,5 @@ document.addEventListener('click', (e) => {
   const hashTab = location.hash.replace('#', '');
   setTab(TABS.includes(hashTab) ? hashTab : 'today', { updateHash: false });
   loadAllData();
+  initReports();
 })();

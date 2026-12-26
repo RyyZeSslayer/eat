@@ -173,6 +173,7 @@ npm -v
 sudo apt install -y docker.io docker-compose-v2 docker-buildx
 docker --version
 docker compose version
+docker buildx version
 ```
 
 Демон Docker можно не запускать сразу — он понадобится при `docker compose up`. Если хотите оставить выключенным до момента запуска:
@@ -181,6 +182,10 @@ docker compose version
 sudo systemctl stop docker docker.socket containerd 2>/dev/null
 sudo systemctl disable docker docker.socket containerd 2>/dev/null
 ```
+
+Рекомендуется 
+
+
 
 ### 4. Клонирование проекта из репозитория
 
@@ -398,7 +403,17 @@ curl -X POST https://<ваш_домен>/api/admin/grant-by-phone \
   -d '{"phone":"9001234567"}'
 ```
 
-Для входа в веб-админку `/admin/` **дополнительно** нужна запись в `web_admin_creds` (телефон + bcrypt-хэш пароля) — отдельного UI/API для установки пароля в проекте нет. Назначить права админа и задать пароль сразу можно так (выполнять на сервере из `/opt/qr-st`; телефон должен быть уже в `users`):
+Для входа в веб-админку `/admin/` **дополнительно** нужна запись в `web_admin_creds` (телефон + bcrypt-хэш пароля) — отдельного UI/API для установки пароля в проекте нет. Самый простой способ — отдельный сид `admin.js`, который создаёт/обновляет только админа (пользователя при необходимости, запись в `admins` и `web_admin_creds`) и не трогает студентов, льготы и отметки питания:
+
+```bash
+cd /opt/qr-st
+docker compose exec backend npm run admin -- --phone=9001234567 --password=НАДЁЖНЫЙ_ПАРОЛЬ
+# опционально: --name="Администратор Столовой" --group=АДМ --max-user-id=admin:9001234567
+```
+
+Если пользователь с таким телефоном уже зарегистрирован в мини-аппе, скрипт использует его запись; если нет — создаст пользователя. Пароль можно не указывать — тогда будет использован `root` (не рекомендуется).
+
+Альтернатива вручную (телефон должен быть уже в `users`):
 
 ```bash
 cd /opt/qr-st
@@ -487,11 +502,14 @@ docker compose exec -T db pg_dump -U postgres qr_st > /root/qr-st-backup-$(date 
 
 ```bash
 cd /opt/qr-st
+docker compose exec backend npm run admin   # ТОЛЬКО админ: пользователь + admins + web_admin_creds (9000000000 / root)
 docker compose exec backend npm run seed    # один демо-студент + админ, пароль веб-админки root
 docker compose exec backend npm run tests   # ГЕНЕРАЦИЯ ТЕСТОВЫХ ДАННЫХ
 ```
 
 Внимание:
+
+- `npm run admin` (`scripts/admin.js`) не удаляет и не меняет студентов, льготы и отметки питания. По умолчанию создаёт/назначает админа `9000000000` с паролем `root`; параметры можно передать: `npm run admin -- --phone=... --password=...` (также `--name=`, `--group=`, `--max-user-id=`). Если пользователь с таким телефоном уже есть в `users`, используется он; иначе создаётся новый. Повторный запуск обновляет пароль.
 
 - `npm run seed` создаёт одного пользователя (с захардкоженными данными), льготу «Многодетная семья», админа и пароль `root` для веб-админки. Повторный запуск может упасть на дубликате льготы (транзакция откатится).
 - `npm run tests` **удаляет все данные** из таблиц `students`, `meals`, `benefits`, `web_admin_creds`, `users`, `admins` и создаёт 5 льгот, 30 случайных студентов, админа `9000000000` с паролем `root`, а также отметки питания за сегодня, вчера и позавчера. **Никогда не запускайте на боевом сервере.**

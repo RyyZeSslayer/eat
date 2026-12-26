@@ -170,22 +170,10 @@ npm -v
 Ключ и репозиторий Docker:
 
 ```bash
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
-
-echo \
-  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu \
-  $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | \
-  sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-
-sudo apt update
-sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo apt install -y docker.io docker-compose-v2
 docker --version
 docker compose version
 ```
-
-Если `download.docker.com` недоступен из вашей сети — используйте зеркало `mirror.yandex.ru/mirrors/docker-ce/linux/ubuntu` (путь может отличаться, проверяйте актуальный). Как крайний вариант — `sudo apt install -y docker.io docker-compose-v2` из репозитория Ubuntu.
 
 Демон Docker можно не запускать сразу — он понадобится при `docker compose up`. Если хотите оставить выключенным до момента запуска:
 
@@ -221,13 +209,11 @@ git clone git@github.com:RyyZeSslayer/eat.git .
 
 ### 5. Сертификаты Минцифры
 
-Скачайте с https://www.gosuslugi.ru/crt корневой и промежуточный сертификаты. Положите `.crt`/`.cer` в `/usr/local/share/ca-certificates/russian-trusted/`. Если файл скачан с расширением `.cer`, переименуйте/скопируйте его в `.crt` — цикл сборки бандла ниже читает `*.crt`.
+В репозитории есть готовый скрипт `install_nuc_certs.sh` — он скачивает сертификаты НУЦ, проверяет SHA-256 корневого сертификата, проверяет цепочку доверия и устанавливает их в системное хранилище.
 
 ```bash
-sudo mkdir -p /usr/local/share/ca-certificates/russian-trusted
-sudo cp russian_trusted_root_ca.crt russian_trusted_sub_ca.crt russian_trusted_sub_ca_2024.crt \
-  /usr/local/share/ca-certificates/russian-trusted/
-sudo update-ca-certificates
+cd /opt/qr-st
+sudo bash install_nuc_certs.sh
 ```
 
 Проверка:
@@ -265,34 +251,7 @@ openssl crl2pkcs7 -nocrl -certfile ./ca-bundle.pem | openssl pkcs7 -print_certs 
 
 Должны быть `Russian Trusted Root CA` и `Russian Trusted Sub CA`.
 
-### 7. `docker-compose.yml` — CA и переменные backend
-
-В репозитории уже прописаны:
-
-- в `backend.environment` — `NODE_EXTRA_CA_CERTS: /usr/local/share/ca-certificates/ca-bundle.pem`;
-- в `backend.volumes` — `./certs/ca-bundle.pem:/usr/local/share/ca-certificates/ca-bundle.pem:ro` и `./db:/db:ro`;
-- `WEB_ADMIN_SECRET` пробрасывается из `.env` в `backend.environment`.
-
-Если вы разворачиваете старую версию `docker-compose.yml` без этих строк, добавьте:
-
-```yaml
-    environment:
-      # ...
-      NODE_EXTRA_CA_CERTS: /usr/local/share/ca-certificates/ca-bundle.pem
-      WEB_ADMIN_SECRET: ${WEB_ADMIN_SECRET:-}
-    volumes:
-      - ./certs/ca-bundle.pem:/usr/local/share/ca-certificates/ca-bundle.pem:ro
-      - ./db:/db:ro
-```
-
-Зачем нужны volumes:
-
-- `./certs/ca-bundle.pem` — доверие к сертификатам Минцифры (в т.ч. для HTTPS к API MAX);
-- `./db:/db:ro` — чтобы `scripts/migrate.js` внутри контейнера нашёл `/db/migrations/001_initial_schema.sql`.
-
-Важно: `certs/ca-bundle.pem` должен существовать до `docker compose up` (выполните п. 6).
-
-### 8. `.env`
+### 7. `.env`
 
 ```bash
 cd /opt/qr-st
@@ -329,7 +288,7 @@ VITE_DEV_MAX_USER_ID=
 - `POSTGRES_PASSWORD` — используйте URL-безопасные символы (буквы/цифры), т.к. пароль подставляется в `DATABASE_URL` внутри `docker-compose.yml`; символы `@`, `:`, `/`, `#` могут сломать подключение без percent-encoding;
 - `INITDATA_SECRET` — на боевом сервере должен быть непустым (отключает dev-фолбэк `x-dev-max-user-id`).
 
-### 9. Запуск контейнеров
+### 8. Запуск контейнеров
 
 ```bash
 sudo systemctl start docker
@@ -359,7 +318,7 @@ curl -s -i http://127.0.0.1:8080/api/me -H "x-max-init-data: dev"
 
 Первый — 200, второй — 401 (это нормально: `dev` не подпись). Главное — не 502/404.
 
-### 10. Миграции БД
+### 9. Миграции БД
 
 При первом запуске с чистым volume PostgreSQL сам применяет `db/schema.sql` (смонтирован в `/docker-entrypoint-initdb.d/01-schema.sql`). Дополнительно схему можно применить миграцией (она идемпотентна, все `CREATE ... IF NOT EXISTS`):
 
@@ -383,7 +342,7 @@ docker compose exec db psql -U postgres -d qr_st -c "\dt"
 
 Должны быть `users`, `students`, `benefits`, `admins`, `meals`, `web_admin_creds`.
 
-### 11. Nginx + HTTPS
+### 10. Nginx + HTTPS
 
 ```bash
 sudo apt install -y nginx certbot python3-certbot-nginx
@@ -406,7 +365,7 @@ curl -I http://<ваш_домен>
 
 Первый — 200, второй — 301 на HTTPS.
 
-### 12. Кабинет MAX
+### 11. Кабинет MAX
 
 В настройках мини-приложения MAX укажите URL:
 
@@ -416,7 +375,7 @@ https://<ваш_домен>
 
 Убедитесь, что `MAX_BOT_TOKEN` и `BOT_USERNAME` в `.env` соответствуют этому боту.
 
-### 13. Проверка сценария в MAX
+### 12. Проверка сценария в MAX
 
 Откройте мини-апп в MAX:
 

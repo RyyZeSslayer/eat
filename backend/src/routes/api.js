@@ -9,6 +9,13 @@ const {
   getUserStatus,
   markMealForUserId,
 } = require('../services/meals');
+const {
+  parseBenefitIds,
+  uniqueIds,
+  deleteBenefitAndDetach,
+  findStudentRow,
+  createStudent,
+} = require('../services/students');
 
 const router = express.Router();
 
@@ -66,6 +73,13 @@ router.post('/me/eat', authMiddleware, async (req, res, next) => {
     const status = await getUserStatus(req.auth.maxUser.maxUserId);
     if (!status.user) return res.status(400).json({ error: 'user_not_found' });
     if (!status.registered) return res.status(400).json({ error: 'not_registered' });
+
+    if (!status.isStudent) {
+      return res.status(403).json({
+        error: 'not_student',
+        message: 'Вас нет в списке студентов. Отметка питания недоступна. Обратитесь к администратору.',
+      });
+    }
 
     if (!status.hasBenefit) {
       return res.status(403).json({
@@ -139,17 +153,13 @@ router.put('/admin/benefits/:id', authMiddleware, requireAdmin, async (req, res,
 
 router.delete('/admin/benefits/:id', authMiddleware, requireAdmin, async (req, res, next) => {
   try {
-    await query('DELETE FROM benefits WHERE id=$1', [req.params.id]);
+    const deleted = await deleteBenefitAndDetach(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'not_found' });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
 
 // CRUD студентов (админка редактирует таблицу students и синхронизирует users)
-function parseBenefitIds(value) {
-  if (!value) return [];
-  if (Array.isArray(value)) return value.map(String).map(s => s.trim()).filter(Boolean);
-  return String(value).split(',').map(s => s.trim()).filter(Boolean);
-}
 
 router.get('/admin/students', authMiddleware, requireAdmin, async (req, res, next) => {
   try {
@@ -163,7 +173,19 @@ router.get('/admin/students', authMiddleware, requireAdmin, async (req, res, nex
     }
     params.push(limit);
     const { rows } = await query(
-      `SELECT s.id, s.user_id, s.name, s."group", s.benefit_ids, u.phone, u.max_user_id
+      `SELECT
+         s.id,
+         s.user_id,
+         s.name,
+         s."group",
+         COALESCE(
+           (SELECT array_agg(b.id::text ORDER BY b.id)
+            FROM benefits b
+            WHERE (',' || COALESCE(s.benefit_ids, '') || ',') LIKE '%,' || b.id::text || ',%'),
+           '{}'
+         ) AS benefit_ids,
+         u.phone,
+         u.max_user_id
        FROM students s
        JOIN users u ON u.id = s.user_id
        ${where}
@@ -182,29 +204,18 @@ router.post('/admin/students', authMiddleware, requireAdmin, async (req, res, ne
     if (!name || !String(name).trim()) return res.status(400).json({ error: 'name_required' });
     if (!group || !String(group).trim()) return res.status(400).json({ error: 'group_required' });
     if (!phone10) return res.status(400).json({ error: 'phone_invalid' });
-    const maxId = String(max_user_id || `manual:${phone10}`);
 
-    const result = await withTransaction(async (client) => {
-      const u = await client.query(
-        `INSERT INTO users (max_user_id, name, "group", phone)
-         VALUES ($1,$2,$3,$4)
-         ON CONFLICT (max_user_id) DO UPDATE SET name=EXCLUDED.name, "group"=EXCLUDED."group", phone=EXCLUDED.phone, updated_at=NOW()
-         RETURNING *`,
-        [maxId, String(name).trim(), String(group).trim(), phone10]
-      );
-      const user = u.rows[0];
-      const s = await client.query(
-        `INSERT INTO students (user_id, name, "group", benefit_ids)
-         VALUES ($1,$2,$3,$4)
-         ON CONFLICT (user_id) DO UPDATE SET name=EXCLUDED.name, "group"=EXCLUDED."group", benefit_ids=EXCLUDED.benefit_ids, updated_at=NOW()
-         RETURNING *`,
-        [user.id, String(name).trim(), String(group).trim(), parseBenefitIds(benefit_ids).join(',')]
-      );
-      return { user, student: s.rows[0] };
+    const result = await createStudent({
+      name: String(name).trim(),
+      group: String(group).trim(),
+      phone10,
+      maxUserId: max_user_id ? String(max_user_id).trim() : null,
+      benefitIds: uniqueIds(parseBenefitIds(benefit_ids)),
     });
 
-    res.status(201).json({ ...result.student, phone: result.user.phone, max_user_id: result.user.max_user_id, benefit_ids: parseBenefitIds(result.student.benefit_ids) });
+    res.status(201).json(await findStudentRow(result.student.id));
   } catch (e) {
+    if (e?.code === 'STUDENT_EXISTS') return res.status(409).json({ error: 'student_exists', message: 'Студент с таким телефоном уже есть' });
     if (e?.code === '23505') return res.status(409).json({ error: 'conflict', detail: 'phone or max_user_id already exists' });
     next(e);
   }
@@ -246,10 +257,19 @@ router.put('/admin/students/:id', authMiddleware, requireAdmin, async (req, res,
 
 router.delete('/admin/students/:id', authMiddleware, requireAdmin, async (req, res, next) => {
   try {
-    // Удаляем связанного пользователя (каскадно удалятся student/meals/admin)
-    const { rows } = await query('SELECT user_id FROM students WHERE id=$1', [req.params.id]);
+    const { rows } = await query(
+      `SELECT s.user_id, u.max_user_id
+       FROM students s JOIN users u ON u.id = s.user_id
+       WHERE s.id = $1`,
+      [req.params.id]
+    );
     if (!rows[0]) return res.status(404).json({ error: 'not_found' });
-    await query('DELETE FROM users WHERE id=$1', [rows[0].user_id]);
+    await withTransaction(async (client) => {
+      await client.query('DELETE FROM students WHERE id = $1', [req.params.id]);
+      if (String(rows[0].max_user_id || '').startsWith('manual:')) {
+        await client.query('DELETE FROM users WHERE id = $1', [rows[0].user_id]);
+      }
+    });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

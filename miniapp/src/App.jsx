@@ -48,10 +48,15 @@ export default function App() {
   const [benefitName, setBenefitName] = useState('');
   const [studentForm, setStudentForm] = useState({ id: null, name: '', group: '', phone: '', benefit_ids: [] });
   const [exportFilters, setExportFilters] = useState({ date: '', from: '', to: '', sort: 'time', benefitId: '', userId: '' });
+  const [benefitModal, setBenefitModal] = useState(null);
+  const [benefitModalName, setBenefitModalName] = useState('');
+  const [studentToDelete, setStudentToDelete] = useState(null);
 
   const registered = !!me?.registered;
   const eatenToday = !!me?.eatenToday;
+  const isStudent = !!me?.isStudent;
   const hasBenefit = !!me?.hasBenefit;
+  const canEat = isStudent && hasBenefit;
 
   async function loadAll() {
     setLoading(true);
@@ -158,6 +163,10 @@ export default function App() {
       setTab('profile');
       return;
     }
+    if (!isStudent) {
+      setError('Вас нет в списке студентов. Отметка питания недоступна. Обратитесь к администратору.');
+      return;
+    }
     if (!hasBenefit) {
       setError('У вас нет льготы. Отметка питания недоступна. Обратитесь к администратору.');
       return;
@@ -180,6 +189,10 @@ export default function App() {
     if (!registered) {
       setError('Сначала заполните профиль.');
       setTab('profile');
+      return;
+    }
+    if (!isStudent) {
+      setError('Вас нет в списке студентов. Отметка питания недоступна. Обратитесь к администратору.');
       return;
     }
     if (!hasBenefit) {
@@ -276,19 +289,31 @@ export default function App() {
       setError(e.message);
     }
   }
-  async function renameBenefit(b) {
-    const name = prompt('Новое название льготы:', b.name);
-    if (!name || !name.trim() || name.trim() === b.name) return;
+  function renameBenefit(b) {
+    setBenefitModal({ type: 'edit', benefit: b });
+    setBenefitModalName(b.name || '');
+  }
+  async function submitRenameBenefit(e) {
+    e.preventDefault();
+    const b = benefitModal?.benefit;
+    const name = benefitModalName.trim();
+    if (!b || !name) return;
     try {
-      await api(`/admin/benefits/${b.id}`, { method: 'PUT', body: { name: name.trim() } });
+      await api(`/admin/benefits/${b.id}`, { method: 'PUT', body: { name } });
+      setBenefitModal(null);
       await loadBenefits();
       await loadStudents();
     } catch (e) { setError(e.message); }
   }
-  async function deleteBenefit(id) {
-    if (!confirm('Удалить льготу?')) return;
+  function deleteBenefit(b) {
+    setBenefitModal({ type: 'delete', benefit: b });
+  }
+  async function confirmDeleteBenefit() {
+    const b = benefitModal?.benefit;
+    if (!b) return;
     try {
-      await api(`/admin/benefits/${id}`, { method: 'DELETE' });
+      await api(`/admin/benefits/${b.id}`, { method: 'DELETE' });
+      setBenefitModal(null);
       await loadBenefits();
       await loadStudents();
     } catch (e) { setError(e.message); }
@@ -338,10 +363,14 @@ export default function App() {
     }
   }
 
-  async function deleteStudent(id) {
-    if (!confirm('Удалить студента? Это удалит и его отметки питания.')) return;
+  function deleteStudent(s) {
+    setStudentToDelete(s);
+  }
+  async function confirmDeleteStudent() {
+    if (!studentToDelete) return;
     try {
-      await api(`/admin/students/${id}`, { method: 'DELETE' });
+      await api(`/admin/students/${studentToDelete.id}`, { method: 'DELETE' });
+      setStudentToDelete(null);
       await loadStudents();
     } catch (e) { setError(e.message); }
   }
@@ -422,7 +451,12 @@ export default function App() {
             </div>
             <div className="muted center">{lastMealText}</div>
 
-            {registered && !hasBenefit && (
+            {registered && !isStudent && (
+              <div className="hint">
+                Вас нет в списке студентов. Отметка питания недоступна. Обратитесь к администратору.
+              </div>
+            )}
+            {registered && isStudent && !hasBenefit && (
               <div className="hint">
                 У вас нет льготы. Отметка питания недоступна. Обратитесь к администратору.
               </div>
@@ -430,11 +464,11 @@ export default function App() {
 
             <div className="actions">
               {!scanActive ? (
-                <button className="primary" onClick={startScanner} disabled={scanBusy || !hasBenefit}>Сканировать QR</button>
+                <button className="primary" onClick={startScanner} disabled={scanBusy || !canEat}>Сканировать QR</button>
               ) : (
                 <button className="secondary" onClick={stopScanner} disabled={scanBusy}>Остановить камеру</button>
               )}
-              <button className="secondary" onClick={() => markEat('manual')} disabled={!registered || scanBusy || !hasBenefit}>
+              <button className="secondary" onClick={() => markEat('manual')} disabled={!registered || scanBusy || !canEat}>
                 Отметить вручную
               </button>
             </div>
@@ -483,6 +517,9 @@ export default function App() {
               Статус: {registered ? 'зарегистрирован' : 'не зарегистрирован'}
             </div>
             <div className="muted small">
+              В списке студентов: {isStudent ? 'да' : 'нет'}
+            </div>
+            <div className="muted small">
               Льгота: {hasBenefit ? 'есть' : 'нет'}
             </div>
           </section>
@@ -504,7 +541,7 @@ export default function App() {
                     <span>{b.name} <span className="muted">#{b.id}</span></span>
                     <div className="row gap">
                       <button className="secondary small-btn" onClick={() => renameBenefit(b)}>Изм.</button>
-                      <button className="danger small-btn" onClick={() => deleteBenefit(b.id)}>Удал.</button>
+                      <button className="danger small-btn" onClick={() => deleteBenefit(b)}>Удал.</button>
                     </div>
                   </div>
                 ))}
@@ -557,7 +594,7 @@ export default function App() {
                     </div>
                     <div className="row gap">
                       <button className="secondary small-btn" onClick={() => editStudent(s)}>Редакт.</button>
-                      <button className="danger small-btn" onClick={() => deleteStudent(s.id)}>Удал.</button>
+                      <button className="danger small-btn" onClick={() => deleteStudent(s)}>Удал.</button>
                     </div>
                   </div>
                 ))}
@@ -595,6 +632,47 @@ export default function App() {
               </div>
             </div>
           </section>
+        )}
+
+        {benefitModal && (
+          <div className="modal-backdrop" onClick={() => setBenefitModal(null)}>
+            <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+              {benefitModal.type === 'edit' ? (
+                <>
+                  <h3>Переименовать льготу</h3>
+                  <form className="form" onSubmit={submitRenameBenefit}>
+                    <input value={benefitModalName} onChange={(e) => setBenefitModalName(e.target.value)} autoFocus />
+                    <div className="row gap">
+                      <button className="primary small-btn" type="submit">Сохранить</button>
+                      <button className="secondary small-btn" type="button" onClick={() => setBenefitModal(null)}>Отмена</button>
+                    </div>
+                  </form>
+                </>
+              ) : (
+                <>
+                  <h3>Удалить льготу?</h3>
+                  <p className="muted">Льгота «{benefitModal.benefit?.name}» будет удалена у всех студентов.</p>
+                  <div className="row gap">
+                    <button className="danger small-btn" type="button" onClick={confirmDeleteBenefit}>Удалить</button>
+                    <button className="secondary small-btn" type="button" onClick={() => setBenefitModal(null)}>Отмена</button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {studentToDelete && (
+          <div className="modal-backdrop" onClick={() => setStudentToDelete(null)}>
+            <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+              <h3>Удалить студента?</h3>
+              <p className="muted">Студент «{studentToDelete.name || 'Без имени'}» будет удалён из списка и больше не сможет отмечать питание.</p>
+              <div className="row gap">
+                <button className="danger small-btn" type="button" onClick={confirmDeleteStudent}>Удалить</button>
+                <button className="secondary small-btn" type="button" onClick={() => setStudentToDelete(null)}>Отмена</button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>

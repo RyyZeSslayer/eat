@@ -82,6 +82,15 @@ async function handleEatFlow({ maxUser, chatId }) {
     return;
   }
 
+  if (!status.isStudent) {
+    await sendMaxMessage({
+      userId: maxUser.maxUserId,
+      chatId,
+      text: 'Вас нет в списке студентов. Отметка питания недоступна. Обратитесь к администратору.',
+    });
+    return;
+  }
+
   if (!status.hasBenefit) {
     await sendMaxMessage({
       userId: maxUser.maxUserId,

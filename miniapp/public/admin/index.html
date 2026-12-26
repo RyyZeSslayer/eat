@@ -9,85 +9,186 @@
 <body>
   <div id="app">
     <!-- Экран входа -->
-    <div id="login-screen" class="screen card">
-      <h2>Вход в админ-панель</h2>
-      <p class="muted">Вход только для администраторов столовой.</p>
-      <form id="login-form">
-        <div class="field">
-          <label>Номер телефона (10 цифр)</label>
-          <input type="tel" id="login-phone" placeholder="9001234567" inputmode="numeric" maxlength="10" required />
-        </div>
-        <div class="field">
-          <label>Пароль</label>
-          <input type="password" id="login-password" placeholder="••••••••" required />
-        </div>
-        <button type="submit" class="btn btn-primary">Войти</button>
-        <div id="login-error" class="error"></div>
-      </form>
-    </div>
-
-    <!-- Экран админ-панели (показывается после входа) -->
-    <div id="admin-screen" class="screen" style="display:none;">
-      <header class="app-header">
-        <div>
-          <h1>Админ-панель столовой</h1>
-          <div class="muted sub">Кто поел, кто может кушать, льготы</div>
-        </div>
-        <div class="user-info" id="user-info"></div>
-        <button id="logout-btn" class="btn btn-danger">Выход</button>
-      </header>
-
-      <main class="grid">
-        <!-- Кто поел сегодня -->
-        <section class="card">
-          <div class="section-header">
-            <h2>Поели сегодня</h2>
-            <button id="refresh-today" class="btn btn-secondary btn-small">Обновить</button>
+    <section id="login-screen" class="login-screen">
+      <div class="login-card">
+        <div class="login-brand">
+          <span class="brand-mark">S</span>
+          <div>
+            <div class="brand-title">Столовая</div>
+            <div class="brand-sub">Административная панель</div>
           </div>
-          <div id="today-empty" class="empty">Сегодня ещё никто не есть.</div>
-          <table id="today-table">
-            <thead>
-              <tr>
-                <th>Время</th>
-                <th>Имя</th>
-                <th>Группа</th>
-                <th>Телефон</th>
-                <th>Льготы</th>
-                <th>Действие</th>
-              </tr>
-            </thead>
-            <tbody id="today-body"></tbody>
-          </table>
+        </div>
+        <h2 class="login-heading">Вход в систему</h2>
+        <p class="muted">Введите номер телефона и пароль администратора</p>
+        <form id="login-form" class="form" novalidate>
+          <div class="field">
+            <label for="login-phone">Номер телефона</label>
+            <input type="tel" id="login-phone" placeholder="9001234567" inputmode="numeric" maxlength="11" autocomplete="username" required />
+            <span class="field-hint">10 цифр, без +7 или 8</span>
+          </div>
+          <div class="field">
+            <label for="login-password">Пароль</label>
+            <input type="password" id="login-password" placeholder="••••••••" autocomplete="current-password" required />
+          </div>
+          <div id="login-error" class="form-error" style="display:none;"></div>
+          <button type="submit" id="login-submit" class="btn btn-primary btn-block">Войти</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Админ-панель -->
+    <div id="admin-screen" class="admin-layout" style="display:none;">
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-spacer"></div>
+
+        <nav class="sidebar-nav" aria-label="Разделы админ-панели">
+          <button type="button" class="nav-item active" data-tab="today">
+            <span class="nav-text">Поели сегодня</span>
+            <span class="nav-badge" id="nav-today-count">0</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="students">
+            <span class="nav-text">Студенты</span>
+            <span class="nav-badge" id="nav-students-count">0</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="benefits">
+            <span class="nav-text">Льготы</span>
+            <span class="nav-badge" id="nav-benefits-count">0</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="reports">
+            <span class="nav-text">Отчёты</span>
+          </button>
+          <button type="button" class="nav-item" data-tab="account">
+            <span class="nav-text">Аккаунт</span>
+          </button>
+        </nav>
+      </aside>
+
+      <div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+      <main class="main">
+        <header class="topbar">
+          <button type="button" class="menu-toggle" id="menu-toggle" aria-label="Открыть меню">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6"/>
+              <line x1="3" y1="12" x2="21" y2="12"/>
+              <line x1="3" y1="18" x2="21" y2="18"/>
+            </svg>
+          </button>
+          <div class="topbar-title">
+            <div class="topbar-kicker" id="page-kicker"></div>
+            <h1 id="page-title">Поели сегодня</h1>
+            <p id="page-subtitle"></p>
+          </div>
+          <div class="topbar-right">
+            <button type="button" id="refresh-btn" class="btn btn-outline">
+              <svg class="icon" id="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"/>
+                <polyline points="1 20 1 14 7 14"/>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+              </svg>
+              <span>Обновить</span>
+            </button>
+          </div>
+        </header>
+
+        <div id="api-error" class="alert alert-error" style="display:none;"></div>
+
+        <!-- Поели сегодня -->
+        <section id="view-today" class="view">
+          <div class="stat-row">
+            <div class="stat-tile"><div class="stat-label">Всего студентов</div><div class="stat-value" id="stat-total">0</div></div>
+            <div class="stat-tile"><div class="stat-label">Поели сегодня</div><div class="stat-value" id="stat-ate">0</div></div>
+            <div class="stat-tile"><div class="stat-label">Ещё не ели</div><div class="stat-value" id="stat-not-ate">0</div></div>
+          </div>
+          <div class="sheet">
+            <div class="card-toolbar">
+              <div class="search-box"><input type="text" id="today-search" placeholder="Поиск по имени или группе" /></div>
+              <div class="segmented" id="today-filter" role="group" aria-label="Фильтр по приёму пищи">
+                <button type="button" class="segmented-btn active" data-filter="all">Все</button>
+                <button type="button" class="segmented-btn" data-filter="ate">Поели</button>
+                <button type="button" class="segmented-btn" data-filter="not-ate">Не ели</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table id="today-table">
+                <thead>
+                  <tr><th>Статус</th><th>Студент</th><th>Группа</th><th>Льготы</th><th>Время</th><th class="th-actions">Действие</th></tr>
+                </thead>
+                <tbody id="today-body"></tbody>
+              </table>
+            </div>
+            <div id="today-empty" class="empty-state" style="display:none;"></div>
+          </div>
         </section>
 
-        <!-- Студенты (кто может кушать) -->
-        <section class="card">
-          <div class="section-header">
-            <h2>Студенты (могут кушать)</h2>
-            <div class="search-box">
-              <input type="text" id="student-search" placeholder="Поиск по имени, группе, телефону" />
+        <!-- Студенты -->
+        <section id="view-students" class="view" style="display:none;">
+          <div class="sheet">
+            <div class="card-toolbar">
+              <div class="search-box"><input type="text" id="student-search" placeholder="Поиск по имени, группе или телефону" /></div>
+              <button type="button" id="add-student-btn" class="btn btn-primary">Добавить студента</button>
+            </div>
+            <div class="table-wrap">
+              <table id="students-table">
+                <thead>
+                  <tr><th>Студент</th><th>Группа</th><th>Телефон</th><th>Льготы</th><th class="th-actions">Действия</th></tr>
+                </thead>
+                <tbody id="students-body"></tbody>
+              </table>
+            </div>
+            <div id="students-empty" class="empty-state" style="display:none;"></div>
+          </div>
+        </section>
+
+        <!-- Льготы -->
+        <section id="view-benefits" class="view" style="display:none;">
+          <div class="sheet">
+            <div class="card-toolbar">
+              <div class="card-toolbar-title"><h2>Льготы</h2><p class="muted">Льготы назначаются студентам в разделе «Студенты»</p></div>
+              <button type="button" id="add-benefit-btn" class="btn btn-primary">Добавить льготу</button>
+            </div>
+            <div class="table-wrap">
+              <table id="benefits-table">
+                <thead>
+                  <tr><th>Название</th><th>Студентов</th><th class="th-actions">Действия</th></tr>
+                </thead>
+                <tbody id="benefits-body"></tbody>
+              </table>
+            </div>
+            <div id="benefits-empty" class="empty-state" style="display:none;"></div>
+          </div>
+        </section>
+
+        <!-- Отчёты (пусто) -->
+        <section id="view-reports" class="view" style="display:none;">
+          <div class="sheet">
+            <h2>Отчёты</h2>
+            <p class="muted">Раздел находится в разработке. Здесь будут сводки по питанию и выгрузки.</p>
+          </div>
+        </section>
+
+        <!-- Аккаунт -->
+        <section id="view-account" class="view" style="display:none;">
+          <div class="account-card">
+            <div class="account-header">
+              <div class="account-avatar" id="account-avatar">А</div>
+              <div class="account-meta">
+                <div class="account-name" id="account-name">Администратор</div>
+                <div class="account-role">Администратор</div>
+                <div class="account-date" id="account-date"></div>
+              </div>
+            </div>
+            <div class="account-actions">
+              <button type="button" id="account-logout-btn" class="btn btn-outline btn-block">Выйти</button>
             </div>
           </div>
-          <div id="students-empty" class="empty">Студентов не найдено.</div>
-          <table id="students-table">
-            <thead>
-              <tr>
-                <th>Имя</th>
-                <th>Группа</th>
-                <th>Телефон</th>
-                <th>Льготы</th>
-                <th>Поел сегодня</th>
-                <th>Действие</th>
-              </tr>
-            </thead>
-            <tbody id="students-body"></tbody>
-          </table>
         </section>
       </main>
-
-      <div id="api-error" class="error" style="margin-top:12px;"></div>
     </div>
   </div>
+
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root"></div>
 
   <script src="app.js"></script>
 </body>

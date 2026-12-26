@@ -28,6 +28,7 @@
 
 ```bash
 cd /opt/qr-st
+git clone https://github.com/RyyZeSslayer/eat.git
 docker compose up -d
 ```
 

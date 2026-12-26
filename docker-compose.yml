@@ -34,6 +34,7 @@ services:
       BOT_USERNAME: ${BOT_USERNAME:-}
       INITDATA_SECRET: ${INITDATA_SECRET:-}
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-}
+      WEB_ADMIN_SECRET: ${WEB_ADMIN_SECRET:-}
       NODE_EXTRA_CA_CERTS: /usr/local/share/ca-certificates/ca-bundle.pem
     volumes:
       - ./db:/db:ro
